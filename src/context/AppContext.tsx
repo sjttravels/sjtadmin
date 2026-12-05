@@ -1840,12 +1840,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAttendanceRecords(data);
           return data;
         }
-      } catch (err) {
-        console.warn('API fetch attendance payroll failed, using default driver records:', err);
       }
-      setAttendanceRecords(DEFAULT_ATTENDANCE_RECORDS);
-      return DEFAULT_ATTENDANCE_RECORDS;
-    };
+    } catch (err) {
+      console.warn('API fetch attendance payroll failed, using default driver records:', err);
+    }
+    setAttendanceRecords(DEFAULT_ATTENDANCE_RECORDS);
+    return DEFAULT_ATTENDANCE_RECORDS;
+  };
 
     // Face Biometric & Government KYC Verification
     const verifyFaceBiometrics = async (payload: {
