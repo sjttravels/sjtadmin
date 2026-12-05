@@ -893,6 +893,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? fetch(`${API_BASE}/api/stats`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/invoices`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
+        canAccess('drivers')
+          ? fetch(`${API_BASE}/api/admin/kyc-requests`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('drivers')
           ? fetch(`${API_BASE}/api/admin/kyc-requests?lite=1`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('drivers')
@@ -1070,14 +1072,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cleanPass = (password || '').trim();
 
     try {
-      if (API_BASE) {
-        const res = await fetch(`${API_BASE}/api/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: cleanEmail, password: cleanPass })
-        });
-        if (res.ok) {
-          const data = await res.json();
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail, password: cleanPass })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.user && data?.token) {
           if (expectedRole && data.user.role !== expectedRole) {
             throw new Error(`This sign-in is for ${expectedRole === 'ADMIN' ? 'administrator' : expectedRole === 'EMPLOYEE' ? 'employee' : 'customer'} accounts only. Check the account type and email.`);
           }
@@ -1485,16 +1487,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       target: 'ADMIN'
     });
 
-    if (API_BASE) {
-      try {
-        await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}/status`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-          body: JSON.stringify({ status })
-        });
-      } catch (err) {
-        console.warn('Background sync updateBookingStatus failed:', err);
-      }
+    try {
+      await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({ status })
+      });
+    } catch (err) {
+      console.warn('Background sync updateBookingStatus failed:', err);
     }
   };
 
@@ -1541,21 +1541,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       target: 'ADMIN'
     });
 
-    if (API_BASE) {
-      try {
-        await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}/assign`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-          body: JSON.stringify({
-            driver_id: driver.id || driver._id,
-            driver_name: driver.name,
-            driver_phone: driver.phone,
-            vehicle_reg: driver.assignedVehicleReg
-          })
-        });
-      } catch (err) {
-        console.warn('Background sync assign driver failed:', err);
-      }
+    try {
+      await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}/assign`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({
+          driver_id: driver.id || driver._id,
+          driver_name: driver.name,
+          driver_phone: driver.phone,
+          vehicle_reg: driver.assignedVehicleReg
+        })
+      });
+    } catch (err) {
+      console.warn('Background sync assign driver failed:', err);
     }
   };
 
@@ -1569,12 +1567,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const deleteDriver = async (id: string): Promise<void> => {
     setDrivers(prev => prev.filter(d => d.id !== id && d._id !== id));
-    if (API_BASE) {
-      try {
-        await fetch(`${API_BASE}/api/drivers/${id}`, { method: 'DELETE', headers: sessionHeaders() });
-      } catch (err) {
-        console.warn('Background sync delete driver failed:', err);
-      }
+    try {
+      await fetch(`${API_BASE}/api/drivers/${id}`, { method: 'DELETE', headers: sessionHeaders() });
+    } catch (err) {
+      console.warn('Background sync delete driver failed:', err);
     }
   };
 
@@ -1596,16 +1592,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return updated;
     });
 
-    if (API_BASE) {
-      try {
-        await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-          body: JSON.stringify(updates)
-        });
-      } catch (err) {
-        console.warn('Background sync update booking failed:', err);
-      }
+    try {
+      await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify(updates)
+      });
+    } catch (err) {
+      console.warn('Background sync update booking failed:', err);
     }
   };
 
@@ -1633,12 +1627,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       target: 'ADMIN'
     });
 
-    if (API_BASE) {
-      try {
-        await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}`, { method: 'DELETE', headers: sessionHeaders() });
-      } catch (err) {
-        console.warn('Background sync delete booking failed:', err);
-      }
+    try {
+      await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}`, { method: 'DELETE', headers: sessionHeaders() });
+    } catch (err) {
+      console.warn('Background sync delete booking failed:', err);
     }
   };
 
@@ -1677,16 +1669,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       target: 'CUSTOMER'
     });
 
-    if (API_BASE) {
-      try {
-        await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}/admin-message`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-          body: JSON.stringify({ message })
-        });
-      } catch (err) {
-        console.warn('Background sync customer message failed:', err);
-      }
+    try {
+      await fetch(`${API_BASE}/api/bookings/${encodeURIComponent(cleanId)}/admin-message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({ message })
+      });
+    } catch (err) {
+      console.warn('Background sync customer message failed:', err);
     }
   };
 
@@ -1843,517 +1833,514 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const fetchAttendancePayroll = async (month?: string): Promise<DriverAttendanceRecord[]> => {
     try {
-      if (API_BASE) {
-        const res = await fetch(`${API_BASE}/api/admin/driver-attendance-payroll${month ? `?month=${month}` : ''}`, { headers: sessionHeaders() });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            setAttendanceRecords(data);
-            return data;
-          }
+      const res = await fetch(`${API_BASE}/api/admin/driver-attendance-payroll${month ? `?month=${month}` : ''}`, { headers: sessionHeaders() });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          setAttendanceRecords(data);
+          return data;
         }
+      } catch (err) {
+        console.warn('API fetch attendance payroll failed, using default driver records:', err);
       }
-    } catch (err) {
-      console.warn('API fetch attendance payroll failed, using default driver records:', err);
-    }
-    setAttendanceRecords(DEFAULT_ATTENDANCE_RECORDS);
-    return DEFAULT_ATTENDANCE_RECORDS;
-  };
-
-  // Face Biometric & Government KYC Verification
-  const verifyFaceBiometrics = async (payload: {
-    face_image?: string;
-    license_image?: string;
-    driver_name?: string;
-    license_number?: string;
-    aadhar_number?: string;
-  }) => {
-    const res = await fetch(`${API_BASE}/api/driver/face-verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || data.error || 'Automated face verification is not configured. Your selfie will be reviewed by an admin.');
-    return data;
-  };
-
-  // Company Duty Management
-  const startCompanyDuty = async (params: {
-    companyName: string;
-    shiftName?: string;
-    externalTripId: string;
-    vehicleReg: string;
-    vehicleName?: string;
-    startKm: number;
-    pickupLocation: string;
-    destinationLocation: string;
-    routeDetails?: string;
-    startLocation?: string;
-    duty_selfie_url?: string;
-    driverId?: string;
-    driverName?: string;
-  }): Promise<CompanyDutyLog> => {
-    const driverName = params.driverName || (currentUser?.role === 'DRIVER' ? currentUser?.name : null) || currentDriver?.name || 'Ramesh Kumar';
-    const driverId = params.driverId || (currentUser?.role === 'DRIVER' ? currentUser?.id : null) || currentDriver?.id || currentDriverId || 'drv_ramesh';
-
-    const res = await fetch(`${API_BASE}/api/duties/start`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify({
-        company_name: params.companyName,
-        shift_name: params.shiftName || 'Shift 1',
-        external_trip_id: params.externalTripId,
-        vehicle_reg: params.vehicleReg,
-        start_km: params.startKm,
-        pickup_location: params.pickupLocation,
-        destination_location: params.destinationLocation,
-        route_details: params.routeDetails || '',
-        driver_id: driverId,
-        driver_name: driverName,
-        duty_selfie_url: params.duty_selfie_url || null
-      })
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'Failed to start duty');
-
-    triggerNotification({
-      type: 'DUTY_SUBMITTED',
-      title: 'Company Duty Started',
-      message: `${driverName} started company duty for ${params.companyName} (${params.shiftName || 'Shift 1'}).`,
-      target: 'ADMIN'
-    });
-
-    await refreshData();
-    return result.duty;
-  };
-
-  const endCompanyDuty = async (params: {
-    dutyId: string;
-    endKm: number;
-    tollParking?: number;
-    foodAllowance?: number;
-    driverId?: string;
-  }) => {
-    const res = await fetch(`${API_BASE}/api/duties/end`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify({
-        duty_id: params.dutyId,
-        end_km: params.endKm,
-        toll_parking: params.tollParking,
-        food_allowance: params.foodAllowance,
-        driver_id: params.driverId
-      })
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'Failed to end duty');
-
-    triggerNotification({
-      type: 'DUTY_SUBMITTED',
-      title: 'Company Duty Logged',
-      message: `Duty ended. Total: ${result.duty?.daily_km} KM logged for payroll audit.`,
-      target: 'ADMIN'
-    });
-
-    await refreshData();
-  };
-
-  const approveCompanyDuty = async (dutyId: string, adminNote?: string) => {
-    const cleanId = encodeURIComponent(String(dutyId || '').replace(/^#/, ''));
-    setDutyLogs(prev => prev.map(d => {
-      if (d.id === dutyId || (d as any).duty_code === dutyId || (d as any).dutyCode === dutyId || (d as any)._id === dutyId) {
-        return { ...d, status: 'VERIFIED_BY_ADMIN', admin_note: adminNote || 'Verified by Operations Admin' };
-      }
-      return d;
-    }));
-    const res = await fetch(`${API_BASE}/api/admin/duties/${cleanId}/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify({
-        action: 'APPROVE',
-        admin_note: adminNote
-      })
-    });
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      await refreshData();
-      throw new Error(errJson.error || 'Failed to verify duty');
-    }
-
-    triggerNotification({
-      type: 'DUTY_APPROVED',
-      title: 'Duty Log Approved',
-      message: `Duty log verified by Admin. Added to monthly payroll incentive calculations.`,
-      target: 'ADMIN'
-    });
-
-    await refreshData();
-  };
-
-  // Driver Monthly Payroll Calculation
-  const calculateAndAddPayroll = (driverId: string, month: string): DriverPayrollRecord => {
-    const driver = drivers.find(d => (d._id === driverId || d.id === driverId)) || currentDriver;
-    const approvedDuties = dutyLogs.filter(d => (d.driverId === driverId || d.driver_id === driverId) && d.status === 'VERIFIED_BY_ADMIN');
-
-    const dutyDays = approvedDuties.length;
-    const approvedKm = approvedDuties.reduce((acc, curr) => acc + (Number(curr.dailyKm || curr.daily_km) || 0), 0);
-    const baseSalary = driver?.monthlySalarySettings?.baseSalary || 25000;
-    const dutyAllowances = approvedDuties.reduce((acc, curr) => acc + (Number(curr.allowances) || 0), 0);
-    const kmIncentive = Math.round(approvedKm * 2.5);
-    const netPayout = baseSalary + dutyAllowances + kmIncentive;
-
-    return {
-      id: `pay-${driverId}-${Date.now()}`,
-      driverId,
-      driverName: driver?.name || 'Driver',
-      month,
-      dutyDays,
-      approvedKm,
-      baseSalary,
-      per_km_incentive: kmIncentive,
-      dutyAllowances,
-      overtimePay: 0,
-      deductions: 0,
-      advances: 0,
-      netPayout,
-      status: 'PREPARED'
+      setAttendanceRecords(DEFAULT_ATTENDANCE_RECORDS);
+      return DEFAULT_ATTENDANCE_RECORDS;
     };
-  };
 
-  const markPayrollPaid = (payrollId: string) => {
-    console.log('Payroll marked as paid:', payrollId);
-  };
-
-  // Modals
-  const openRazorpayModal = (
-    bookingData: Partial<Booking>,
-    amount: number,
-    onSuccess: (paymentId: string) => void
-  ) => {
-    setRazorpayModal({ open: true, bookingData, amount, onSuccess });
-  };
-
-  const closeRazorpayModal = () => setRazorpayModal({ open: false });
-
-  const openInvoiceModal = (invoice: CorporateInvoice) => setInvoiceModal({ open: true, invoice });
-  const closeInvoiceModal = () => setInvoiceModal({ open: false });
-
-  const openPayslipModal = (payroll: DriverPayrollRecord) => setPayslipModal({ open: true, payroll });
-  const closePayslipModal = () => setPayslipModal({ open: false });
-
-  const openClientMailModal = (emailData: any) => setClientMailModal({ open: true, emailData });
-  const closeClientMailModal = () => setClientMailModal({ open: false });
-
-  const unreadNotificationCount = notifications.filter(n => !n.read).length;
-  const markNotificationsRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-  };
-
-  const fetchDatabaseStatus = async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/database/status`, { headers: sessionHeaders() });
-      if (res.ok) return await res.json();
-    } catch (e) {
-      console.warn('Failed to fetch database status:', e);
-    }
-    return null;
-  };
-
-  const connectDatabase = async (databaseUrl: string) => {
-    try {
-      const res = await fetch(`${API_BASE}/api/database/connect`, {
+    // Face Biometric & Government KYC Verification
+    const verifyFaceBiometrics = async (payload: {
+      face_image?: string;
+      license_image?: string;
+      driver_name?: string;
+      license_number?: string;
+      aadhar_number?: string;
+    }) => {
+      const res = await fetch(`${API_BASE}/api/driver/face-verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-        body: JSON.stringify({ database_url: databaseUrl })
+        body: JSON.stringify(payload)
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || data.error || 'Automated face verification is not configured. Your selfie will be reviewed by an admin.');
+      return data;
+    };
+
+    // Company Duty Management
+    const startCompanyDuty = async (params: {
+      companyName: string;
+      shiftName?: string;
+      externalTripId: string;
+      vehicleReg: string;
+      vehicleName?: string;
+      startKm: number;
+      pickupLocation: string;
+      destinationLocation: string;
+      routeDetails?: string;
+      startLocation?: string;
+      duty_selfie_url?: string;
+      driverId?: string;
+      driverName?: string;
+    }): Promise<CompanyDutyLog> => {
+      const driverName = params.driverName || (currentUser?.role === 'DRIVER' ? currentUser?.name : null) || currentDriver?.name || 'Ramesh Kumar';
+      const driverId = params.driverId || (currentUser?.role === 'DRIVER' ? currentUser?.id : null) || currentDriver?.id || currentDriverId || 'drv_ramesh';
+
+      const res = await fetch(`${API_BASE}/api/duties/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({
+          company_name: params.companyName,
+          shift_name: params.shiftName || 'Shift 1',
+          external_trip_id: params.externalTripId,
+          vehicle_reg: params.vehicleReg,
+          start_km: params.startKm,
+          pickup_location: params.pickupLocation,
+          destination_location: params.destinationLocation,
+          route_details: params.routeDetails || '',
+          driver_id: driverId,
+          driver_name: driverName,
+          duty_selfie_url: params.duty_selfie_url || null
+        })
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Failed to start duty');
+
+      triggerNotification({
+        type: 'DUTY_SUBMITTED',
+        title: 'Company Duty Started',
+        message: `${driverName} started company duty for ${params.companyName} (${params.shiftName || 'Shift 1'}).`,
+        target: 'ADMIN'
+      });
+
       await refreshData();
-      return { success: res.ok, message: data.message || data.error, connection: data.connection };
-    } catch (e: any) {
-      return { success: false, message: e.message || 'Network error connecting to database' };
-    }
-  };
+      return result.duty;
+    };
 
-  // Accounts & Ledger actions
-  const fetchAccounts = useCallback(async () => {
-    try {
-      const [tRes, sRes] = await Promise.all([
-        fetch(`${API_BASE}/api/accounts/transactions`, { headers: sessionHeaders() }).catch(() => null),
-        fetch(`${API_BASE}/api/accounts/summary`, { headers: sessionHeaders() }).catch(() => null)
-      ]);
-      if (tRes && tRes.ok) {
-        const tData = await tRes.json();
-        setTransactions(Array.isArray(tData) ? tData : []);
+    const endCompanyDuty = async (params: {
+      dutyId: string;
+      endKm: number;
+      tollParking?: number;
+      foodAllowance?: number;
+      driverId?: string;
+    }) => {
+      const res = await fetch(`${API_BASE}/api/duties/end`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({
+          duty_id: params.dutyId,
+          end_km: params.endKm,
+          toll_parking: params.tollParking,
+          food_allowance: params.foodAllowance,
+          driver_id: params.driverId
+        })
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Failed to end duty');
+
+      triggerNotification({
+        type: 'DUTY_SUBMITTED',
+        title: 'Company Duty Logged',
+        message: `Duty ended. Total: ${result.duty?.daily_km} KM logged for payroll audit.`,
+        target: 'ADMIN'
+      });
+
+      await refreshData();
+    };
+
+    const approveCompanyDuty = async (dutyId: string, adminNote?: string) => {
+      const cleanId = encodeURIComponent(String(dutyId || '').replace(/^#/, ''));
+      setDutyLogs(prev => prev.map(d => {
+        if (d.id === dutyId || (d as any).duty_code === dutyId || (d as any).dutyCode === dutyId || (d as any)._id === dutyId) {
+          return { ...d, status: 'VERIFIED_BY_ADMIN', admin_note: adminNote || 'Verified by Operations Admin' };
+        }
+        return d;
+      }));
+      const res = await fetch(`${API_BASE}/api/admin/duties/${cleanId}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({
+          action: 'APPROVE',
+          admin_note: adminNote
+        })
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        await refreshData();
+        throw new Error(errJson.error || 'Failed to verify duty');
       }
-      if (sRes && sRes.ok) {
-        const sData = await sRes.json();
-        setAccountsSummary(sData);
+
+      triggerNotification({
+        type: 'DUTY_APPROVED',
+        title: 'Duty Log Approved',
+        message: `Duty log verified by Admin. Added to monthly payroll incentive calculations.`,
+        target: 'ADMIN'
+      });
+
+      await refreshData();
+    };
+
+    // Driver Monthly Payroll Calculation
+    const calculateAndAddPayroll = (driverId: string, month: string): DriverPayrollRecord => {
+      const driver = drivers.find(d => (d._id === driverId || d.id === driverId)) || currentDriver;
+      const approvedDuties = dutyLogs.filter(d => (d.driverId === driverId || d.driver_id === driverId) && d.status === 'VERIFIED_BY_ADMIN');
+
+      const dutyDays = approvedDuties.length;
+      const approvedKm = approvedDuties.reduce((acc, curr) => acc + (Number(curr.dailyKm || curr.daily_km) || 0), 0);
+      const baseSalary = driver?.monthlySalarySettings?.baseSalary || 25000;
+      const dutyAllowances = approvedDuties.reduce((acc, curr) => acc + (Number(curr.allowances) || 0), 0);
+      const kmIncentive = Math.round(approvedKm * 2.5);
+      const netPayout = baseSalary + dutyAllowances + kmIncentive;
+
+      return {
+        id: `pay-${driverId}-${Date.now()}`,
+        driverId,
+        driverName: driver?.name || 'Driver',
+        month,
+        dutyDays,
+        approvedKm,
+        baseSalary,
+        per_km_incentive: kmIncentive,
+        dutyAllowances,
+        overtimePay: 0,
+        deductions: 0,
+        advances: 0,
+        netPayout,
+        status: 'PREPARED'
+      };
+    };
+
+    const markPayrollPaid = (payrollId: string) => {
+      console.log('Payroll marked as paid:', payrollId);
+    };
+
+    // Modals
+    const openRazorpayModal = (
+      bookingData: Partial<Booking>,
+      amount: number,
+      onSuccess: (paymentId: string) => void
+    ) => {
+      setRazorpayModal({ open: true, bookingData, amount, onSuccess });
+    };
+
+    const closeRazorpayModal = () => setRazorpayModal({ open: false });
+
+    const openInvoiceModal = (invoice: CorporateInvoice) => setInvoiceModal({ open: true, invoice });
+    const closeInvoiceModal = () => setInvoiceModal({ open: false });
+
+    const openPayslipModal = (payroll: DriverPayrollRecord) => setPayslipModal({ open: true, payroll });
+    const closePayslipModal = () => setPayslipModal({ open: false });
+
+    const openClientMailModal = (emailData: any) => setClientMailModal({ open: true, emailData });
+    const closeClientMailModal = () => setClientMailModal({ open: false });
+
+    const unreadNotificationCount = notifications.filter(n => !n.read).length;
+    const markNotificationsRead = () => {
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+    };
+
+    const fetchDatabaseStatus = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/database/status`, { headers: sessionHeaders() });
+        if (res.ok) return await res.json();
+      } catch (e) {
+        console.warn('Failed to fetch database status:', e);
       }
-    } catch (e) {
-      console.warn('Failed to fetch accounts data:', e);
-    }
-  }, []);
+      return null;
+    };
 
-  const createTransaction = async (data: Partial<CompanyTransaction>): Promise<CompanyTransaction> => {
-    const res = await fetch(`${API_BASE}/api/accounts/transactions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify(data)
-    });
-    const result = await res.json();
-    if (!res.ok) throw new Error(result.error || 'Failed to record transaction');
-    triggerNotification({
-      type: 'PAYMENT',
-      title: `${data.type === 'PAY_IN' ? 'Billing Pay-in Recorded' : 'Expense Payout Recorded'}`,
-      message: `₹${Number(data.amount).toLocaleString('en-IN')} for ${data.party_name || 'Accounts'}. Ref: ${data.reference_no || 'N/A'}`,
-      target: 'ADMIN'
-    });
-    await fetchAccounts();
-    return result.transaction;
-  };
+    const connectDatabase = async (databaseUrl: string) => {
+      try {
+        const res = await fetch(`${API_BASE}/api/database/connect`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+          body: JSON.stringify({ database_url: databaseUrl })
+        });
+        const data = await res.json();
+        await refreshData();
+        return { success: res.ok, message: data.message || data.error, connection: data.connection };
+      } catch (e: any) {
+        return { success: false, message: e.message || 'Network error connecting to database' };
+      }
+    };
 
-  const updateTransaction = async (id: string, updates: Partial<CompanyTransaction>): Promise<void> => {
-    await fetch(`${API_BASE}/api/accounts/transactions/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify(updates)
-    });
-    await fetchAccounts();
-  };
+    // Accounts & Ledger actions
+    const fetchAccounts = useCallback(async () => {
+      try {
+        const [tRes, sRes] = await Promise.all([
+          fetch(`${API_BASE}/api/accounts/transactions`, { headers: sessionHeaders() }).catch(() => null),
+          fetch(`${API_BASE}/api/accounts/summary`, { headers: sessionHeaders() }).catch(() => null)
+        ]);
+        if (tRes && tRes.ok) {
+          const tData = await tRes.json();
+          setTransactions(Array.isArray(tData) ? tData : []);
+        }
+        if (sRes && sRes.ok) {
+          const sData = await sRes.json();
+          setAccountsSummary(sData);
+        }
+      } catch (e) {
+        console.warn('Failed to fetch accounts data:', e);
+      }
+    }, []);
 
-  const deleteTransaction = async (id: string): Promise<void> => {
-    await fetch(`${API_BASE}/api/accounts/transactions/${id}`, {
-      method: 'DELETE',
-      headers: sessionHeaders()
-    });
-    await fetchAccounts();
-  };
-
-  const generateInvoice = async (data: any): Promise<CorporateInvoice> => {
-    let resultInvoice: CorporateInvoice | null = null;
-    try {
-      const res = await fetch(`${API_BASE}/api/invoices/generate`, {
+    const createTransaction = async (data: Partial<CompanyTransaction>): Promise<CompanyTransaction> => {
+      const res = await fetch(`${API_BASE}/api/accounts/transactions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
         body: JSON.stringify(data)
       });
-      const ct = res.headers.get('content-type') || '';
-      if (res.ok && ct.includes('application/json')) {
-        const result = await res.json();
-        if (result && result.invoice) {
-          resultInvoice = result.invoice;
-        }
-      }
-    } catch (e) {
-      console.warn('API invoice endpoint unavailable, using local calculation engine:', e);
-    }
-
-    if (!resultInvoice) {
-      const clientName = data.client_name || data.companyName || 'Corporate Client';
-      const clientType = data.client_type || 'CORPORATE';
-      const invNum = data.invoice_number || `26-27/${54 + invoices.length}`;
-      const qty = Number(data.quantity || data.total_trips || 76);
-      const rate = Number(data.rate_per_unit || 650);
-      const subtotal = Number(data.subtotal || (qty * rate));
-      const gstRate = Number(data.gst_rate ?? 18);
-      const totalTax = Math.round(subtotal * (gstRate / 100));
-      const cgst = Math.round(totalTax / 2);
-      const sgst = totalTax - cgst;
-      const gspRent = Number(data.gsp_rent || 0);
-      const tdsCgst = Number(data.tds_cgst || 0);
-      const tdsAmount = Number(data.tds_amount || 0);
-      const roundOff = Number(data.round_off || 0);
-      const grandTotal = Math.round(subtotal + totalTax - gspRent - tdsCgst - tdsAmount + roundOff);
-
-      resultInvoice = {
-        id: `inv-${Date.now()}`,
-        _id: `inv-${Date.now()}`,
-        invoiceNumber: invNum,
-        invoice_number: invNum,
-        companyName: clientName,
-        company_name: clientName,
-        client_name: clientName,
-        clientType: clientType,
-        client_type: clientType,
-        companyGstin: data.client_gstin || '',
-        client_gstin: data.client_gstin || '',
-        client_address: data.client_address || '',
-        client_phone: data.client_phone || '',
-        billingPeriod: data.billing_period || 'bill for the month of oct',
-        billing_period: data.billing_period || 'bill for the month of oct',
-        invoiceDate: data.invoice_date || new Date().toLocaleDateString('en-GB'),
-        invoice_date: data.invoice_date || new Date().toLocaleDateString('en-GB'),
-        invoiceTime: data.invoice_time || '11:37 AM',
-        invoice_time: data.invoice_time || '11:37 AM',
-        place_of_supply: data.place_of_supply || '29-Karnataka',
-        vehicle_type: data.vehicle_type || 'SEDAN',
-        vehicle_name: data.vehicle_name || 'Toyota Etios / Sedan',
-        vehicle_reg: data.vehicle_reg || 'KA 05 AB 1234',
-        vehicle_model: data.vehicle_model || '2024 / ETIOS',
-        supervisor_name: data.supervisor_name || 'SHARANAPPA',
-        indication_date: data.indication_date || data.invoice_date || new Date().toLocaleDateString('en-GB'),
-        transport_company_name: data.transport_company_name || clientName,
-        item_name: data.item_name || 'SEDAN ROUTE',
-        hsn_sac: data.hsn_sac || '9964',
-        quantity: qty,
-        rate_per_unit: rate,
-        taxable_amount: subtotal,
-        subtotal: subtotal,
-        gst_rate: gstRate,
-        cgst: cgst,
-        sgst: sgst,
-        total_tax: totalTax,
-        cgst_amount: cgst,
-        sgst_amount: sgst,
-        gsp_rent: gspRent,
-        tds_cgst: tdsCgst,
-        tds_amount: tdsAmount,
-        round_off: roundOff,
-        totalAmount: grandTotal,
-        grand_total: grandTotal,
-        amount_in_words: data.amount_in_words || undefined,
-        notes: data.notes || 'Thanks for doing business with us!',
-        payment_method: data.payment_method || 'NEFT / RTGS',
-        status: 'ISSUED',
-        createdAt: new Date().toISOString()
-      } as any;
-
-      setInvoices(prev => {
-        const next = [resultInvoice!, ...prev];
-        try { localStorage.setItem('sjt_invoices_list', JSON.stringify(next)); } catch (_) { }
-        return next;
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || 'Failed to record transaction');
+      triggerNotification({
+        type: 'PAYMENT',
+        title: `${data.type === 'PAY_IN' ? 'Billing Pay-in Recorded' : 'Expense Payout Recorded'}`,
+        message: `₹${Number(data.amount).toLocaleString('en-IN')} for ${data.party_name || 'Accounts'}. Ref: ${data.reference_no || 'N/A'}`,
+        target: 'ADMIN'
       });
-    }
+      await fetchAccounts();
+      return result.transaction;
+    };
 
-    const finalInv = resultInvoice!;
-    triggerNotification({
-      type: 'PAYMENT',
-      title: 'Tax Invoice Generated',
-      message: `Invoice #${finalInv.invoice_number || finalInv.invoiceNumber} created for ${finalInv.client_name || finalInv.companyName}. Amount: ₹${Number(finalInv.grand_total || finalInv.totalAmount).toLocaleString('en-IN')}`,
-      target: 'ADMIN'
-    });
+    const updateTransaction = async (id: string, updates: Partial<CompanyTransaction>): Promise<void> => {
+      await fetch(`${API_BASE}/api/accounts/transactions/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify(updates)
+      });
+      await fetchAccounts();
+    };
 
-    try { await refreshData(); } catch (_) { }
-    return finalInv;
+    const deleteTransaction = async (id: string): Promise<void> => {
+      await fetch(`${API_BASE}/api/accounts/transactions/${id}`, {
+        method: 'DELETE',
+        headers: sessionHeaders()
+      });
+      await fetchAccounts();
+    };
+
+    const generateInvoice = async (data: any): Promise<CorporateInvoice> => {
+      let resultInvoice: CorporateInvoice | null = null;
+      try {
+        const res = await fetch(`${API_BASE}/api/invoices/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+          body: JSON.stringify(data)
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (res.ok && ct.includes('application/json')) {
+          const result = await res.json();
+          if (result && result.invoice) {
+            resultInvoice = result.invoice;
+          }
+        }
+      } catch (e) {
+        console.warn('API invoice endpoint unavailable, using local calculation engine:', e);
+      }
+
+      if (!resultInvoice) {
+        const clientName = data.client_name || data.companyName || 'Corporate Client';
+        const clientType = data.client_type || 'CORPORATE';
+        const invNum = data.invoice_number || `26-27/${54 + invoices.length}`;
+        const qty = Number(data.quantity || data.total_trips || 76);
+        const rate = Number(data.rate_per_unit || 650);
+        const subtotal = Number(data.subtotal || (qty * rate));
+        const gstRate = Number(data.gst_rate ?? 18);
+        const totalTax = Math.round(subtotal * (gstRate / 100));
+        const cgst = Math.round(totalTax / 2);
+        const sgst = totalTax - cgst;
+        const gspRent = Number(data.gsp_rent || 0);
+        const tdsCgst = Number(data.tds_cgst || 0);
+        const tdsAmount = Number(data.tds_amount || 0);
+        const roundOff = Number(data.round_off || 0);
+        const grandTotal = Math.round(subtotal + totalTax - gspRent - tdsCgst - tdsAmount + roundOff);
+
+        resultInvoice = {
+          id: `inv-${Date.now()}`,
+          _id: `inv-${Date.now()}`,
+          invoiceNumber: invNum,
+          invoice_number: invNum,
+          companyName: clientName,
+          company_name: clientName,
+          client_name: clientName,
+          clientType: clientType,
+          client_type: clientType,
+          companyGstin: data.client_gstin || '',
+          client_gstin: data.client_gstin || '',
+          client_address: data.client_address || '',
+          client_phone: data.client_phone || '',
+          billingPeriod: data.billing_period || 'bill for the month of oct',
+          billing_period: data.billing_period || 'bill for the month of oct',
+          invoiceDate: data.invoice_date || new Date().toLocaleDateString('en-GB'),
+          invoice_date: data.invoice_date || new Date().toLocaleDateString('en-GB'),
+          invoiceTime: data.invoice_time || '11:37 AM',
+          invoice_time: data.invoice_time || '11:37 AM',
+          place_of_supply: data.place_of_supply || '29-Karnataka',
+          vehicle_type: data.vehicle_type || 'SEDAN',
+          vehicle_name: data.vehicle_name || 'Toyota Etios / Sedan',
+          vehicle_reg: data.vehicle_reg || 'KA 05 AB 1234',
+          vehicle_model: data.vehicle_model || '2024 / ETIOS',
+          supervisor_name: data.supervisor_name || 'SHARANAPPA',
+          indication_date: data.indication_date || data.invoice_date || new Date().toLocaleDateString('en-GB'),
+          transport_company_name: data.transport_company_name || clientName,
+          item_name: data.item_name || 'SEDAN ROUTE',
+          hsn_sac: data.hsn_sac || '9964',
+          quantity: qty,
+          rate_per_unit: rate,
+          taxable_amount: subtotal,
+          subtotal: subtotal,
+          gst_rate: gstRate,
+          cgst: cgst,
+          sgst: sgst,
+          total_tax: totalTax,
+          cgst_amount: cgst,
+          sgst_amount: sgst,
+          gsp_rent: gspRent,
+          tds_cgst: tdsCgst,
+          tds_amount: tdsAmount,
+          round_off: roundOff,
+          totalAmount: grandTotal,
+          grand_total: grandTotal,
+          amount_in_words: data.amount_in_words || undefined,
+          notes: data.notes || 'Thanks for doing business with us!',
+          payment_method: data.payment_method || 'NEFT / RTGS',
+          status: 'ISSUED',
+          createdAt: new Date().toISOString()
+        } as any;
+
+        setInvoices(prev => {
+          const next = [resultInvoice!, ...prev];
+          try { localStorage.setItem('sjt_invoices_list', JSON.stringify(next)); } catch (_) { }
+          return next;
+        });
+      }
+
+      const finalInv = resultInvoice!;
+      triggerNotification({
+        type: 'PAYMENT',
+        title: 'Tax Invoice Generated',
+        message: `Invoice #${finalInv.invoice_number || finalInv.invoiceNumber} created for ${finalInv.client_name || finalInv.companyName}. Amount: ₹${Number(finalInv.grand_total || finalInv.totalAmount).toLocaleString('en-IN')}`,
+        target: 'ADMIN'
+      });
+
+      try { await refreshData(); } catch (_) { }
+      return finalInv;
+    };
+
+    const updateInvoiceStatus = async (id: string, status: string): Promise<void> => {
+      await fetch(`${API_BASE}/api/invoices/${id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
+        body: JSON.stringify({ status })
+      });
+      await refreshData();
+    };
+
+    const deleteInvoice = async (id: string): Promise<void> => {
+      await fetch(`${API_BASE}/api/invoices/${id}`, {
+        method: 'DELETE',
+        headers: sessionHeaders()
+      });
+      await refreshData();
+    };
+
+    return (
+      <AppContext.Provider
+        value={{
+          activeView,
+          setActiveView,
+          standaloneMode,
+          vehicles,
+          bookings,
+          dutyLogs,
+          drivers,
+          payrollRecords: [],
+          invoices,
+          notifications,
+          currentUser,
+          setCurrentUser,
+          loginModalOpen,
+          setLoginModalOpen,
+          login,
+          logout,
+          register,
+          kycRequests,
+          driverKyc,
+          refreshDriverKyc,
+          submitDriverKyc,
+          reviewDriverKyc,
+          reviewDriverDocument,
+          getPrivateDriverDocument,
+          verifyFaceBiometrics,
+          currentDriverId,
+          setCurrentDriverId,
+          currentDriver,
+          activeDuty,
+          liveStats,
+          loading,
+          refreshData,
+          createBooking,
+          updateBookingStatus,
+          updateBooking,
+          deleteBooking,
+          assignDriverToBooking,
+          sendBookingCustomerMessage,
+          createVehicle,
+          updateVehicle,
+          deleteVehicle,
+          updateVehicleStatus,
+          updateDriverStatus,
+          deleteDriver,
+          employees,
+          createEmployee,
+          updateEmployee,
+          deleteEmployee,
+          revenueAnalytics,
+          fetchRevenueAnalytics,
+          attendanceRecords,
+          fetchAttendancePayroll,
+          updateCompanyDuty,
+          deleteCompanyDuty,
+          startCompanyDuty,
+          endCompanyDuty,
+          approveCompanyDuty,
+          markPayrollPaid,
+          calculateAndAddPayroll,
+          razorpayModal,
+          openRazorpayModal,
+          closeRazorpayModal,
+          invoiceModal,
+          openInvoiceModal,
+          closeInvoiceModal,
+          payslipModal,
+          openPayslipModal,
+          closePayslipModal,
+          clientMailModal,
+          openClientMailModal,
+          closeClientMailModal,
+          activeTripOtp,
+          setActiveTripOtp,
+          generateNewTripOtp,
+          unreadNotificationCount,
+          markNotificationsRead,
+          transactions,
+          accountsSummary,
+          fetchAccounts,
+          createTransaction,
+          updateTransaction,
+          deleteTransaction,
+          generateInvoice,
+          updateInvoiceStatus,
+          deleteInvoice,
+          fetchDatabaseStatus,
+          connectDatabase
+        }}
+      >
+        {children}
+      </AppContext.Provider>
+    );
   };
 
-  const updateInvoiceStatus = async (id: string, status: string): Promise<void> => {
-    await fetch(`${API_BASE}/api/invoices/${id}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
-      body: JSON.stringify({ status })
-    });
-    await refreshData();
+  export const useApp = () => {
+    const context = useContext(AppContext);
+    if (!context) throw new Error('useApp must be used within an AppProvider');
+    return context;
   };
-
-  const deleteInvoice = async (id: string): Promise<void> => {
-    await fetch(`${API_BASE}/api/invoices/${id}`, {
-      method: 'DELETE',
-      headers: sessionHeaders()
-    });
-    await refreshData();
-  };
-
-  return (
-    <AppContext.Provider
-      value={{
-        activeView,
-        setActiveView,
-        standaloneMode,
-        vehicles,
-        bookings,
-        dutyLogs,
-        drivers,
-        payrollRecords: [],
-        invoices,
-        notifications,
-        currentUser,
-        setCurrentUser,
-        loginModalOpen,
-        setLoginModalOpen,
-        login,
-        logout,
-        register,
-        kycRequests,
-        driverKyc,
-        refreshDriverKyc,
-        submitDriverKyc,
-        reviewDriverKyc,
-        reviewDriverDocument,
-        getPrivateDriverDocument,
-        verifyFaceBiometrics,
-        currentDriverId,
-        setCurrentDriverId,
-        currentDriver,
-        activeDuty,
-        liveStats,
-        loading,
-        refreshData,
-        createBooking,
-        updateBookingStatus,
-        updateBooking,
-        deleteBooking,
-        assignDriverToBooking,
-        sendBookingCustomerMessage,
-        createVehicle,
-        updateVehicle,
-        deleteVehicle,
-        updateVehicleStatus,
-        updateDriverStatus,
-        deleteDriver,
-        employees,
-        createEmployee,
-        updateEmployee,
-        deleteEmployee,
-        revenueAnalytics,
-        fetchRevenueAnalytics,
-        attendanceRecords,
-        fetchAttendancePayroll,
-        updateCompanyDuty,
-        deleteCompanyDuty,
-        startCompanyDuty,
-        endCompanyDuty,
-        approveCompanyDuty,
-        markPayrollPaid,
-        calculateAndAddPayroll,
-        razorpayModal,
-        openRazorpayModal,
-        closeRazorpayModal,
-        invoiceModal,
-        openInvoiceModal,
-        closeInvoiceModal,
-        payslipModal,
-        openPayslipModal,
-        closePayslipModal,
-        clientMailModal,
-        openClientMailModal,
-        closeClientMailModal,
-        activeTripOtp,
-        setActiveTripOtp,
-        generateNewTripOtp,
-        unreadNotificationCount,
-        markNotificationsRead,
-        transactions,
-        accountsSummary,
-        fetchAccounts,
-        createTransaction,
-        updateTransaction,
-        deleteTransaction,
-        generateInvoice,
-        updateInvoiceStatus,
-        deleteInvoice,
-        fetchDatabaseStatus,
-        connectDatabase
-      }}
-    >
-      {children}
-    </AppContext.Provider>
-  );
-};
-
-export const useApp = () => {
-  const context = useContext(AppContext);
-  if (!context) throw new Error('useApp must be used within an AppProvider');
-  return context;
-};
