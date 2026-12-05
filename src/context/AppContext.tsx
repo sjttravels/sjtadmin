@@ -893,8 +893,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? fetch(`${API_BASE}/api/stats`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/invoices`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        canAccess('drivers')
-          ? fetch(`${API_BASE}/api/admin/kyc-requests`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
+        shouldFetchFull && hasSession && canAccess('drivers')
+          ? fetch(`${API_BASE}/api/admin/kyc-requests?lite=1`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('drivers')
           ? fetch(`${API_BASE}/api/drivers`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && isAdmin
@@ -1221,10 +1221,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       headers: { 'Content-Type': 'application/json', ...sessionHeaders() },
       body: JSON.stringify({
         ...formData,
-        driver_id: currentUser?.id || currentDriverId,
-        driver_name: currentUser?.name || formData.driver_name,
-        driver_email: currentUser?.email || formData.driver_email,
-        driver_phone: currentUser?.phone || formData.driver_phone
+        driver_id: formData.driver_id || currentUser?.id || currentDriverId,
+        driver_name: formData.driver_name || currentUser?.name,
+        driver_email: formData.driver_email || currentUser?.email,
+        driver_phone: formData.driver_phone || currentUser?.phone
       })
     });
     const result = await res.json();
@@ -1267,6 +1267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try { const errJson = await res.json(); msg = errJson.error || msg; } catch { }
       throw new Error(msg);
     }
+    const resData = await res.json().catch(() => ({}));
 
     const nextStatus = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     let targetApp: DriverKycApplication | undefined;
@@ -1342,7 +1343,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     await refreshData(true).catch(() => { });
-    return { success: true };
+    return { success: true, credentials: resData?.credentials, kyc: resData?.kyc };
   };
 
   const reviewDriverDocument = async (kycId: string, key: string, action: 'APPROVE' | 'REJECT', reason?: string) => {
@@ -1846,7 +1847,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const res = await fetch(`${API_BASE}/api/admin/driver-attendance-payroll${month ? `?month=${month}` : ''}`, { headers: sessionHeaders() });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
+          if (Array.isArray(data)) {
             setAttendanceRecords(data);
             return data;
           }
@@ -2220,7 +2221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setInvoices(prev => {
         const next = [resultInvoice!, ...prev];
-        try { localStorage.setItem('sjt_invoices_list', JSON.stringify(next)); } catch (_) {}
+        try { localStorage.setItem('sjt_invoices_list', JSON.stringify(next)); } catch (_) { }
         return next;
       });
     }
@@ -2233,7 +2234,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       target: 'ADMIN'
     });
 
-    try { await refreshData(); } catch (_) {}
+    try { await refreshData(); } catch (_) { }
     return finalInv;
   };
 

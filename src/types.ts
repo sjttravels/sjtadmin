@@ -105,6 +105,45 @@ export interface DriverAttendanceRecord {
   per_km_rate?: number;
   per_duty_allowance?: number;
   daily_allowances: number;
+  payout_deductions?: number;
+  payout_items?: Array<{ id: string; date: string; category: string; title: string; amount: number; payment_mode?: string }>;
+  total_shifts_all?: number;
+  daily_breakdown?: Array<{
+    date: string;
+    day: number;
+    shifts_count: number;
+    completed_shifts: number;
+    total_km: number;
+    allowances: number;
+    payout_deductions: number;
+    companies: string[];
+    trip_ids: string[];
+    duties: Array<{
+      id: string;
+      duty_code: string;
+      shift_name: string;
+      company_name: string;
+      trip_id: string;
+      pickup_location: string;
+      destination_location: string;
+      login_time: string;
+      logout_time: string;
+      start_km: number;
+      end_km: number | null;
+      daily_km: number;
+      status: string;
+    }>;
+  }>;
+  weekly_breakdown?: Array<{
+    week: number;
+    label: string;
+    days_worked: number;
+    shifts_count: number;
+    completed_shifts: number;
+    total_km: number;
+    allowances: number;
+    payout_deductions: number;
+  }>;
   deductions: number;
   gross_salary: number;
   net_payable: number;
@@ -262,6 +301,7 @@ export interface DriverKycApplication {
     data?: string;
     data_url?: string;
     url?: string;
+    has_data?: boolean;
     expires_at?: string;
     status?: 'PENDING' | 'APPROVED' | 'REJECTED';
     rejection_reason?: string;
@@ -272,6 +312,7 @@ export interface DriverKycApplication {
     data?: string;
     data_url?: string;
     url?: string;
+    has_data?: boolean;
     expires_at?: string;
     status?: 'PENDING' | 'APPROVED' | 'REJECTED';
     rejection_reason?: string;
@@ -648,6 +689,7 @@ export interface CompanyTransaction {
   reference_no: string;
   party_name: string;
   party_type: 'CUSTOMER' | 'DRIVER' | 'CORPORATE' | 'VENDOR' | 'INTERNAL' | string;
+  driver_id?: string;
   related_booking_code?: string;
   related_invoice_no?: string;
   related_duty_code?: string;

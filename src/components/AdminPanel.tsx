@@ -1,5 +1,27 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
+
+const ADMIN_API_BASE = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ? `${window.location.protocol}//${window.location.hostname}:5000`
+  : '');
+const adminAuthHeaders = (): Record<string, string> => {
+  const token = typeof window !== 'undefined' ? window.localStorage.getItem('sjt_token') : null;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+const formatDutyDateTime = (rawTime?: string | null, fallbackDate?: string | null) => {
+  const t = String(rawTime || '').trim();
+  if (!t) return '';
+  if (/[A-Za-z]{3}\s+\d{4}|^\d{4}-\d{2}-\d{2}/.test(t)) return t;
+  const d = String(fallbackDate || '').trim().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) {
+    const parsed = new Date(`${d}T00:00:00Z`);
+    const dateLabel = Number.isFinite(parsed.getTime())
+      ? new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(parsed)
+      : d;
+    return `${dateLabel}, ${t}`;
+  }
+  return t;
+};
 import {
   Building2,
   Users,
@@ -159,11 +181,11 @@ export const AdminPanel: React.FC = () => {
 
   const openApproveDriverModal = (k: any) => {
     setSelectedKycToApprove(k);
-    const candidateVehicle = k.vehicle_reg || k.assigned_vehicle_reg || (vehicles[0]?.regNumber || (vehicles[0] as any)?.reg_number || 'KA 05 AB 1234');
+    const candidateVehicle = k.assigned_vehicle_reg || k.vehicle_reg || '';
     setAssignedVehicleReg(candidateVehicle);
-    const candidateEmail = k.driver_email || `driver.${String(k.driver_phone || '').replace(/\D/g, '')}@sjttravels.com`;
+    const candidateEmail = k.driver_email || (k.driver_phone ? `driver.${String(k.driver_phone).replace(/\D/g, '')}@sjttravels.com` : '');
     setDriverLoginId(candidateEmail);
-    setDriverPassword('driver123');
+    setDriverPassword('');
     setShowDriverPassword(false);
   };
 
@@ -224,6 +246,10 @@ export const AdminPanel: React.FC = () => {
   // 4. Attendance Month Filter & Salary Slip Modal
   const [attendanceMonth, setAttendanceMonth] = useState(`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`);
   const [selectedSlip, setSelectedSlip] = useState<DriverAttendanceRecord | null>(null);
+  const [dutyFilterDriver, setDutyFilterDriver] = useState('ALL');
+  const [dutyFilterCompany, setDutyFilterCompany] = useState('ALL');
+  const [reportDriverId, setReportDriverId] = useState('');
+  const [showAllMonthDates, setShowAllMonthDates] = useState(true);
 
   // 5. Duty Edit Modal
   const [editingDuty, setEditingDuty] = useState<any | null>(null);
@@ -254,10 +280,11 @@ export const AdminPanel: React.FC = () => {
   const [showAddPayoutModal, setShowAddPayoutModal] = useState(false);
   const [payoutForm, setPayoutForm] = useState({
     amount: '',
-    category: 'DRIVER_DUTY_SETTLEMENT',
+    category: 'CNG / Petrol / Diesel Fuel (Driver)',
     title: '',
     party_name: '',
     party_type: 'DRIVER' as 'DRIVER' | 'VENDOR' | 'INTERNAL',
+    driver_id: '',
     payment_mode: 'UPI',
     reference_no: '',
     related_duty_code: '',
@@ -326,22 +353,64 @@ export const AdminPanel: React.FC = () => {
     defaultGstRate: 18
   });
 
-  const saveCompanyToDirectory = (comp: SavedCompanyProfile) => {
+  const saveCompanyToDirectory = async (comp: SavedCompanyProfile) => {
     const updated = [comp, ...savedCompanies.filter(c => c.id !== comp.id && c.name.toLowerCase() !== comp.name.toLowerCase())];
     setSavedCompanies(updated);
     try {
       localStorage.setItem('sjt_saved_companies', JSON.stringify(updated));
     } catch { }
+    try {
+      await fetch(`${ADMIN_API_BASE}/api/companies`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminAuthHeaders() },
+        body: JSON.stringify(comp)
+      });
+    } catch { }
   };
 
-  const deleteCompanyFromDirectory = (id: string) => {
+  const deleteCompanyFromDirectory = async (id: string) => {
     const updated = savedCompanies.filter(c => c.id !== id);
     setSavedCompanies(updated);
     try {
       localStorage.setItem('sjt_saved_companies', JSON.stringify(updated));
     } catch { }
     if (selectedCompanyId === id) setSelectedCompanyId('');
+    try {
+      await fetch(`${ADMIN_API_BASE}/api/companies/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: adminAuthHeaders()
+      });
+    } catch { }
   };
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${ADMIN_API_BASE}/api/companies`)
+      .then(r => r.ok ? r.json() : [])
+      .then((rows: any[]) => {
+        if (!active || !Array.isArray(rows) || rows.length === 0) return;
+        const mapped: SavedCompanyProfile[] = rows.map(r => ({
+          id: r.id,
+          name: r.name,
+          clientType: (r.client_type || r.clientType || 'CORPORATE') as any,
+          gstin: r.gstin || '',
+          phone: r.phone || '',
+          address: r.address || '',
+          placeOfSupply: r.place_of_supply || r.placeOfSupply || '29-Karnataka',
+          defaultVehicleType: r.default_vehicle_type || r.defaultVehicleType || 'SEDAN',
+          defaultVehicleModel: r.default_vehicle_model || r.defaultVehicleModel || '',
+          defaultVehicleReg: r.default_vehicle_reg || r.defaultVehicleReg || '',
+          defaultItemName: r.default_item_name || r.defaultItemName || 'Passenger Transport Services',
+          defaultHsnSac: r.default_hsn_sac || r.defaultHsnSac || '9964',
+          defaultRatePerUnit: Number(r.default_rate_per_unit ?? r.defaultRatePerUnit) || 650,
+          defaultGstRate: Number(r.default_gst_rate ?? r.defaultGstRate) || 18
+        }));
+        setSavedCompanies(mapped);
+        try { localStorage.setItem('sjt_saved_companies', JSON.stringify(mapped)); } catch { }
+      })
+      .catch(() => { });
+    return () => { active = false; };
+  }, []);
 
   // Pay-In & Pay-Out Custom Category States
   const [payInCategories, setPayInCategories] = useState<string[]>(() => {
@@ -407,13 +476,10 @@ export const AdminPanel: React.FC = () => {
   const [customPayeeTypeName, setCustomPayeeTypeName] = useState('');
 
   const [payoutCategories, setPayoutCategories] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('sjt_payout_categories');
-      if (saved) return JSON.parse(saved);
-    } catch { }
-    return [
+    const defaults = [
+      'CNG / Petrol / Diesel Fuel (Driver)',
+      'Driver Cash Advance (Deduct from Salary)',
       'Driver Duty & Trip Settlement',
-      'Diesel / Petrol / CNG Fuel Card',
       'Highway Tolls & Fastag Recharge',
       'Vehicle Service, Tires & Repairs',
       'Commercial Vehicle EMI / Finance',
@@ -422,6 +488,16 @@ export const AdminPanel: React.FC = () => {
       'Vendor / Associate Bus Payout',
       'Other Commercial Expense'
     ];
+    try {
+      const saved = localStorage.getItem('sjt_payout_categories');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return Array.from(new Set([...defaults.slice(0, 2), ...parsed]));
+        }
+      }
+    } catch { }
+    return defaults;
   });
   const [showAddPayoutCatInput, setShowAddPayoutCatInput] = useState(false);
   const [customPayoutCatName, setCustomPayoutCatName] = useState('');
@@ -592,20 +668,293 @@ export const AdminPanel: React.FC = () => {
   const monthPayOutTotal = monthPayOuts.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const monthNetMargin = monthPayInTotal - monthPayOutTotal;
 
+  // Filtered Duty Logs (by Driver and/or Company Client)
+  const uniqueDutyDriverNames = useMemo(() => {
+    const names = new Set<string>();
+    drivers.forEach(d => { if (d.name) names.add(d.name); });
+    dutyLogs.forEach(d => {
+      const n = (d.driverName || d.driver_name || '').trim();
+      if (n) names.add(n);
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [drivers, dutyLogs]);
+
+  const uniqueDutyCompanies = useMemo(() => {
+    const comps = new Set<string>();
+    savedCompanies.forEach(c => { if (c.name) comps.add(c.name); });
+    dutyLogs.forEach(d => {
+      const c = (d.companyName || d.company_name || '').trim();
+      if (c) comps.add(c);
+    });
+    return Array.from(comps).sort((a, b) => a.localeCompare(b));
+  }, [savedCompanies, dutyLogs]);
+
+  const filteredDutyLogs = useMemo(() => {
+    return dutyLogs.filter(d => {
+      const dName = (d.driverName || d.driver_name || '').trim();
+      const cName = (d.companyName || d.company_name || '').trim();
+      if (dutyFilterDriver !== 'ALL' && dName.toLowerCase() !== dutyFilterDriver.toLowerCase()) return false;
+      if (dutyFilterCompany !== 'ALL' && cName.toLowerCase() !== dutyFilterCompany.toLowerCase()) return false;
+      return true;
+    });
+  }, [dutyLogs, dutyFilterDriver, dutyFilterCompany]);
+
+  // Helper to extract YYYY-MM-DD from duty log or transaction
+  const getDutyIsoDate = (d: any): string => {
+    const raw = d.date || d.created_at || d.createdAt || d.login_time || d.loginTime || '';
+    const str = String(raw).trim();
+    const isoMatch = str.match(/(\d{4}-\d{2}-\d{2})/);
+    if (isoMatch) return isoMatch[1];
+    if (str) {
+      const dt = new Date(str);
+      if (!isNaN(dt.getTime())) {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(dt);
+      }
+    }
+    return '';
+  };
+
+  // Merge backend payroll records with live client-side driver/duty/payout computation
+  // so every registered driver, 10+ daily shifts, weekly/all-dates breakdowns, and fuel/cash payouts always compute accurately.
+  const resolvedAttendanceRecords = useMemo<DriverAttendanceRecord[]>(() => {
+    const [yrStr, moStr] = (attendanceMonth || currentMonthPrefix).split('-');
+    const yearNum = parseInt(yrStr, 10) || new Date().getFullYear();
+    const monthNum = parseInt(moStr, 10) || (new Date().getMonth() + 1);
+    const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+    const monthKey = `${yearNum}-${String(monthNum).padStart(2, '0')}`;
+
+    const backendById = new Map<string, DriverAttendanceRecord>();
+    attendanceRecords.forEach(r => {
+      if (r.driver_id) backendById.set(String(r.driver_id), r);
+    });
+
+    const sourceDrivers = drivers.length > 0
+      ? drivers
+      : attendanceRecords.map(r => ({
+          id: r.driver_id,
+          _id: r.driver_id,
+          name: r.driver_name,
+          phone: r.phone,
+          assignedVehicleReg: r.assigned_vehicle
+        } as any));
+
+    return sourceDrivers.map(drv => {
+      const drvId = String(drv.id || (drv as any)._id || drv.name || 'DRV');
+      const drvName = (drv.name || 'Chauffeur').trim();
+      const drvPhone = String(drv.phone || '').replace(/\D/g, '').slice(-10);
+      const existing = backendById.get(drvId);
+
+      // Build complete client-side daily + weekly breakdown if backend didn't supply daily_breakdown
+      if (existing && Array.isArray(existing.daily_breakdown) && existing.daily_breakdown.length === daysInMonth) {
+        return existing;
+      }
+
+      const matchedDuties = dutyLogs.filter(d => {
+        const dtStr = getDutyIsoDate(d);
+        if (!dtStr.startsWith(monthKey)) return false;
+        const dId = String((d as any).driver_id || (d as any).driverId || '');
+        const dName = String(d.driverName || d.driver_name || '').trim().toLowerCase();
+        const dPhone = String((d as any).driverPhone || (d as any).driver_phone || '').replace(/\D/g, '').slice(-10);
+        return (dId && dId === drvId) ||
+          (dName && dName === drvName.toLowerCase()) ||
+          (drvPhone && dPhone && dPhone === drvPhone);
+      });
+
+      const matchedPayouts = transactions.filter(tx => {
+        if (tx.type !== 'PAY_OUT') return false;
+        const txDate = String(tx.date || tx.created_at || '').slice(0, 10);
+        if (!txDate.startsWith(monthKey)) return false;
+        const txDriverId = String((tx as any).driver_id || '');
+        const hay = `${tx.party_name || ''} ${tx.title || ''} ${tx.notes || ''}`.toLowerCase();
+        return (txDriverId && txDriverId === drvId) ||
+          (drvName && hay.includes(drvName.toLowerCase())) ||
+          (drvPhone && hay.replace(/\D/g, '').includes(drvPhone));
+      });
+
+      const dayMap = new Map<string, any[]>();
+      matchedDuties.forEach(d => {
+        const dtStr = getDutyIsoDate(d);
+        if (!dtStr) return;
+        const arr = dayMap.get(dtStr) || [];
+        arr.push(d);
+        dayMap.set(dtStr, arr);
+      });
+
+      const payoutDayMap = new Map<string, CompanyTransaction[]>();
+      matchedPayouts.forEach(tx => {
+        const dtStr = String(tx.date || tx.created_at || '').slice(0, 10);
+        const arr = payoutDayMap.get(dtStr) || [];
+        arr.push(tx);
+        payoutDayMap.set(dtStr, arr);
+      });
+
+      const daily_breakdown: NonNullable<DriverAttendanceRecord['daily_breakdown']> = [];
+      const weeklyBuckets: Record<number, NonNullable<DriverAttendanceRecord['weekly_breakdown']>[number]> = {
+        1: { week: 1, label: 'Week 1 (01–07)', days_worked: 0, shifts_count: 0, completed_shifts: 0, total_km: 0, allowances: 0, payout_deductions: 0 },
+        2: { week: 2, label: 'Week 2 (08–14)', days_worked: 0, shifts_count: 0, completed_shifts: 0, total_km: 0, allowances: 0, payout_deductions: 0 },
+        3: { week: 3, label: 'Week 3 (15–21)', days_worked: 0, shifts_count: 0, completed_shifts: 0, total_km: 0, allowances: 0, payout_deductions: 0 },
+        4: { week: 4, label: 'Week 4 (22–28)', days_worked: 0, shifts_count: 0, completed_shifts: 0, total_km: 0, allowances: 0, payout_deductions: 0 },
+        5: { week: 5, label: 'Week 5 (29–31)', days_worked: 0, shifts_count: 0, completed_shifts: 0, total_km: 0, allowances: 0, payout_deductions: 0 }
+      };
+
+      let totalShifts = 0;
+      let totalCompleted = 0;
+      let totalKm = 0;
+      let daysPresent = 0;
+      let dailyAllowances = 0;
+      let payoutDeductions = 0;
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const isoDate = `${monthKey}-${String(day).padStart(2, '0')}`;
+        const dayDuties = dayMap.get(isoDate) || [];
+        const dayPayouts = payoutDayMap.get(isoDate) || [];
+        const weekNum = day <= 7 ? 1 : day <= 14 ? 2 : day <= 21 ? 3 : day <= 28 ? 4 : 5;
+        const dayKm = dayDuties.reduce((s, d) => s + (Number(d.dailyKm || d.daily_km || 0)), 0);
+        const dayAllowances = dayDuties.reduce((s, d) => s + (Number(d.allowances || 0)), 0);
+        const dayPayoutAmt = dayPayouts.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+        const companies = Array.from(new Set(dayDuties.map(d => d.companyName || d.company_name).filter(Boolean))) as string[];
+        const tripIds = dayDuties.map(d => d.externalTripId || d.external_trip_id || '').filter(Boolean) as string[];
+        let dayCompleted = 0;
+
+        if (dayDuties.length > 0) {
+          daysPresent += 1;
+          weeklyBuckets[weekNum].days_worked += 1;
+        }
+        dayDuties.forEach(d => {
+          totalShifts += 1;
+          if (d.logoutTime || d.logout_time || d.status === 'COMPLETED' || d.status === 'VERIFIED_BY_ADMIN') {
+            totalCompleted += 1;
+            dayCompleted += 1;
+          }
+          dailyAllowances += Number(d.allowances || 0);
+        });
+        totalKm += dayKm;
+        payoutDeductions += dayPayoutAmt;
+
+        weeklyBuckets[weekNum].shifts_count += dayDuties.length;
+        weeklyBuckets[weekNum].completed_shifts += dayCompleted;
+        weeklyBuckets[weekNum].total_km += dayKm;
+        weeklyBuckets[weekNum].allowances += dayAllowances;
+        weeklyBuckets[weekNum].payout_deductions += dayPayoutAmt;
+
+        daily_breakdown.push({
+          date: isoDate,
+          day,
+          shifts_count: dayDuties.length,
+          completed_shifts: dayCompleted,
+          total_km: dayKm,
+          allowances: dayAllowances,
+          payout_deductions: dayPayoutAmt,
+          companies,
+          trip_ids: tripIds,
+          duties: dayDuties.map(d => ({
+            id: String(d.id || d._id || ''),
+            duty_code: (d as any).dutyCode || d.duty_code || '',
+            shift_name: d.shift_name || d.shiftName || 'Shift 1',
+            company_name: d.companyName || d.company_name || '',
+            trip_id: d.externalTripId || d.external_trip_id || '',
+            pickup_location: d.pickupLocation || (d as any).pickup_location || '',
+            destination_location: d.destinationLocation || (d as any).destination_location || '',
+            login_time: formatDutyDateTime(d.loginTime || d.login_time),
+            logout_time: d.logoutTime || d.logout_time ? formatDutyDateTime(d.logoutTime || d.logout_time) : 'Pending',
+            start_km: Number(d.startKm || d.start_km || 0),
+            end_km: d.endKm !== undefined && d.endKm !== null ? Number(d.endKm) : (d.end_km !== undefined && d.end_km !== null ? Number(d.end_km) : null),
+            daily_km: Number(d.dailyKm || d.daily_km || 0),
+            status: d.status || 'PENDING'
+          }))
+        });
+      }
+
+      const weekly_breakdown = Object.values(weeklyBuckets);
+      const baseSalary = existing?.base_salary ?? 18000;
+      const attendanceBonus = existing?.attendance_bonus ?? (daysPresent >= 24 ? 1500 : daysPresent >= 15 ? 750 : 0);
+      const kmIncentive = existing?.km_incentive ?? Math.round(totalKm * 1.5);
+      const finalAllowances = existing?.daily_allowances ?? dailyAllowances;
+      const perDutyAllowance = existing?.per_duty_allowance ?? (totalShifts * 150);
+      const computedGross = baseSalary + attendanceBonus + kmIncentive + finalAllowances + perDutyAllowance;
+      const netPayable = existing ? Math.max(0, (existing.net_payable ?? computedGross) - (existing.payout_deductions ? 0 : payoutDeductions)) : Math.max(0, computedGross - payoutDeductions);
+
+      return {
+        driver_id: drvId,
+        driver_name: existing?.driver_name || drvName,
+        phone: existing?.phone || drv.phone || '',
+        email: existing?.email || drv.email || '',
+        assigned_vehicle: existing?.assigned_vehicle || drv.assignedVehicleReg || 'Not Allocated',
+        month: monthKey,
+        days_present: existing?.days_present ?? daysPresent,
+        total_duties_completed: existing?.total_duties_completed ?? totalCompleted,
+        total_shifts_all: existing?.total_shifts_all ?? totalShifts,
+        total_passenger_trips: existing?.total_passenger_trips ?? 0,
+        total_km: existing?.total_km ?? totalKm,
+        base_salary: baseSalary,
+        attendance_bonus: attendanceBonus,
+        km_incentive: kmIncentive,
+        daily_allowances: finalAllowances,
+        per_duty_allowance: perDutyAllowance,
+        payout_deductions: existing?.payout_deductions ?? payoutDeductions,
+        payout_items: existing?.payout_items ?? matchedPayouts.map(p => ({
+          id: p.id,
+          date: p.date || '',
+          category: p.category || '',
+          title: p.title || '',
+          amount: Number(p.amount) || 0,
+          payment_mode: p.payment_mode || 'Cash'
+        })),
+        deductions: existing?.deductions ?? payoutDeductions,
+        gross_salary: existing?.gross_salary ?? computedGross,
+        net_payable: netPayable,
+        salary_status: existing?.salary_status || 'PENDING_APPROVAL',
+        duty_dates: existing?.duty_dates ?? Array.from(dayMap.keys()),
+        daily_breakdown,
+        weekly_breakdown
+      };
+    });
+  }, [attendanceRecords, drivers, dutyLogs, transactions, attendanceMonth, currentMonthPrefix]);
+
+  const activeReportDriverRecord = useMemo(() => {
+    if (resolvedAttendanceRecords.length === 0) return null;
+    if (reportDriverId) {
+      const found = resolvedAttendanceRecords.find(r => String(r.driver_id) === reportDriverId);
+      if (found) return found;
+    }
+    if (settlementDriverId) {
+      const found = resolvedAttendanceRecords.find(r => String(r.driver_id) === settlementDriverId);
+      if (found) return found;
+    }
+    return resolvedAttendanceRecords[0];
+  }, [resolvedAttendanceRecords, reportDriverId, settlementDriverId]);
+
   // KYC Handlers
   const pendingKycList = kycRequests.filter(k => k.kyc_status === 'PENDING');
 
   const handleConfirmApproval = async () => {
     if (!selectedKycToApprove) return;
-    const finalVehicleReg = assignedVehicleReg.trim() || selectedKycToApprove.vehicle_reg || 'KA 05 AB 1234';
+    const finalVehicleReg = assignedVehicleReg.trim() || selectedKycToApprove.vehicle_reg || '';
+    if (!finalVehicleReg) {
+      alert('Please enter or select the real Commercial Vehicle Reg Number (e.g. KA04AF2558) before approving.');
+      return;
+    }
     try {
-      const res = await reviewDriverKyc(
+      const res: any = await reviewDriverKyc(
         selectedKycToApprove.id,
         'APPROVE',
-        finalVehicleReg
+        finalVehicleReg,
+        undefined,
+        {
+          login_id: driverLoginId.trim() || undefined,
+          password: driverPassword.trim() || undefined
+        }
       );
-      alert(`✓ Driver KYC Approved!\nDriver ${selectedKycToApprove.driver_name} (${selectedKycToApprove.driver_phone}) is now verified with vehicle ${finalVehicleReg}.\nTheir Company Duties and Daily Trips dashboard is now UNLOCKED.`);
+      const targetName = selectedKycToApprove.driver_name;
+      const targetPhone = selectedKycToApprove.driver_phone;
       setSelectedKycToApprove(null);
+      setApprovedDriverCredentials(res?.credentials || {
+        name: targetName,
+        phone: targetPhone,
+        assigned_vehicle: finalVehicleReg,
+        login_id: driverLoginId.trim() || targetPhone,
+        password: driverPassword.trim() || '(Driver Signup Password / PIN)'
+      });
     } catch (err: any) {
       alert(`Approval error: ${err.message}`);
     }
@@ -930,6 +1279,7 @@ export const AdminPanel: React.FC = () => {
         title: payoutForm.title.trim(),
         party_name: payoutForm.party_name.trim() || 'Chauffeur / Vendor',
         party_type: payoutForm.party_type,
+        driver_id: payoutForm.driver_id || undefined,
         amount: amt,
         payment_mode: payoutForm.payment_mode,
         reference_no: payoutForm.reference_no.trim() || `VOUCH-${Date.now().toString().slice(-6)}`,
@@ -940,14 +1290,18 @@ export const AdminPanel: React.FC = () => {
         created_at: new Date().toISOString()
       };
       await createTransaction(newTx);
+      if (canFetchAttendanceData) {
+        fetchAttendancePayroll(attendanceMonth);
+      }
 
       setShowAddPayoutModal(false);
       setPayoutForm({
         amount: '',
-        category: 'DRIVER_DUTY_SETTLEMENT',
+        category: 'CNG / Petrol / Diesel Fuel (Driver)',
         title: '',
         party_name: '',
         party_type: 'DRIVER',
+        driver_id: '',
         payment_mode: 'UPI',
         reference_no: '',
         related_duty_code: '',
@@ -2231,22 +2585,44 @@ export const AdminPanel: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-extrabold text-base text-[#071B49]">Driver Login & Logout Logs (Duty Tracking)</h3>
-                <p className="text-xs text-slate-500">Daily start & conclude odometer logs for monthly attendance and payroll audit</p>
+                <p className="text-xs text-slate-500">Multi-company shift tracking, Trip IDs, full IST Date & Time logs & odometer audit</p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewCompanyForm({
+                      name: '',
+                      clientType: 'Corporate Enterprise',
+                      placeOfSupply: '29-Karnataka',
+                      defaultVehicleType: 'SEDAN',
+                      defaultItemName: 'Passenger Transport Services',
+                      defaultHsnSac: '9964',
+                      defaultRatePerUnit: 650,
+                      defaultGstRate: 18
+                    });
+                    setShowAddCompanyModal(true);
+                  }}
+                  className="px-3 py-2 bg-[#071B49] hover:bg-blue-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-amber-300" />
+                  <span>Add Company</span>
+                </button>
+
                 <button
                   onClick={() => {
-                    const headers = ['Duty Code', 'Shift Name', 'Driver Name', 'Company', 'Route', 'Vehicle Reg', 'Login Time', 'Logout Time', 'Start KM', 'End KM', 'Total KM', 'Status'];
-                    const rows = dutyLogs.map(d => [
+                    const headers = ['Duty Code', 'Shift Name', 'Trip ID', 'Driver Name', 'Company', 'Route', 'Vehicle Reg', 'Login Date & Time', 'Logout Date & Time', 'Start KM', 'End KM', 'Total KM', 'Status'];
+                    const rows = filteredDutyLogs.map(d => [
                       (d as any).dutyCode || d.duty_code || '',
                       d.shift_name || d.shiftName || 'Shift 1',
+                      d.externalTripId || d.external_trip_id || '',
                       d.driverName || d.driver_name || '',
                       d.companyName || d.company_name || '',
                       `${d.pickupLocation || (d as any).pickup_location || ''} → ${d.destinationLocation || (d as any).destination_location || ''}`,
                       d.vehicleReg || d.vehicle_reg || '',
-                      d.loginTime || d.login_time || '',
-                      d.logoutTime || d.logout_time || 'In Progress',
+                      formatDutyDateTime(d.loginTime || d.login_time),
+                      (d.logoutTime || d.logout_time) ? formatDutyDateTime(d.logoutTime || d.logout_time) : 'In Progress',
                       d.startKm || d.start_km || 0,
                       d.endKm || d.end_km || '—',
                       d.dailyKm || d.daily_km || 0,
@@ -2263,20 +2639,18 @@ export const AdminPanel: React.FC = () => {
 
                 <button
                   onClick={() => {
-                    const headers = ['Duty Code', 'Shift', 'Driver Name', 'Company', 'Route', 'Vehicle Reg', 'Start KM', 'End KM', 'Total KM', 'Status'];
-                    const rows = dutyLogs.map(d => [
+                    const headers = ['Duty Code', 'Shift', 'Trip ID', 'Driver Name', 'Company', 'Login & Logout', 'Total KM', 'Status'];
+                    const rows = filteredDutyLogs.map(d => [
                       (d as any).dutyCode || d.duty_code || '',
                       d.shift_name || d.shiftName || 'Shift 1',
+                      d.externalTripId || d.external_trip_id || '',
                       d.driverName || d.driver_name || '',
                       d.companyName || d.company_name || '',
-                      `${d.pickupLocation || (d as any).pickup_location || ''} → ${d.destinationLocation || (d as any).destination_location || ''}`,
-                      d.vehicleReg || d.vehicle_reg || '',
-                      d.startKm || d.start_km || 0,
-                      d.endKm || d.end_km || '—',
+                      `In: ${formatDutyDateTime(d.loginTime || d.login_time)} | Out: ${(d.logoutTime || d.logout_time) ? formatDutyDateTime(d.logoutTime || d.logout_time) : 'Pending'}`,
                       `${d.dailyKm || d.daily_km || 0} KM`,
                       d.status || ''
                     ]);
-                    printSectionTable('Company Duty Shift & Odometer Tracking', 'Driver Shifts & Daily KM Run', headers, rows);
+                    printSectionTable('Company Duty Shift & Odometer Tracking', 'Driver Shifts, Companies, Trip IDs & Date/Time Logs', headers, rows);
                   }}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-300 transition shadow-xs cursor-pointer"
                   title="Download / Print PDF"
@@ -2287,11 +2661,84 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
 
-            {dutyLogs.length === 0 ? (
+            {/* CORPORATE CLIENT COMPANIES DIRECTORY (SYNCED TO DRIVER SHIFT DROPDOWN) */}
+            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-[#071B49]" />
+                  <span className="text-xs font-black text-[#071B49]">Corporate Client Companies (Synced to Driver Shift Dropdown)</span>
+                  <span className="text-[10px] font-bold bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full">{savedCompanies.length} Active</span>
+                </div>
+                <span className="text-[11px] text-slate-500">Drivers pick a different company for each shift (Shift 1, Shift 2, ..., 10+)</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {savedCompanies.map(comp => (
+                  <span key={comp.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 shadow-2xs">
+                    <span>{comp.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Remove "${comp.name}" from the driver company dropdown?`)) {
+                          deleteCompanyFromDirectory(comp.id);
+                        }
+                      }}
+                      className="text-slate-400 hover:text-red-600 cursor-pointer"
+                      title={`Remove ${comp.name}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* DRIVER & COMPANY FILTERS */}
+            <div className="flex flex-wrap items-center gap-3 p-3 bg-blue-50/60 rounded-xl border border-blue-200/80">
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-bold text-slate-700">Driver:</label>
+                <select
+                  value={dutyFilterDriver}
+                  onChange={e => setDutyFilterDriver(e.target.value)}
+                  className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"
+                >
+                  <option value="ALL">All Drivers ({dutyLogs.length})</option>
+                  {uniqueDutyDriverNames.map(name => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-bold text-slate-700">Company:</label>
+                <select
+                  value={dutyFilterCompany}
+                  onChange={e => setDutyFilterCompany(e.target.value)}
+                  className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"
+                >
+                  <option value="ALL">All Companies</option>
+                  {uniqueDutyCompanies.map(c => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              {(dutyFilterDriver !== 'ALL' || dutyFilterCompany !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => { setDutyFilterDriver('ALL'); setDutyFilterCompany('ALL'); }}
+                  className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 rounded-lg text-[11px] font-bold cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
+              <span className="ml-auto text-[11px] font-bold text-blue-900">
+                Showing {filteredDutyLogs.length} of {dutyLogs.length} shift logs
+              </span>
+            </div>
+
+            {filteredDutyLogs.length === 0 ? (
               <div className="p-12 text-center text-slate-400 border border-dashed rounded-xl space-y-2">
                 <Building2 className="w-10 h-10 mx-auto text-slate-300" />
-                <p className="text-sm font-semibold text-slate-700">No duty logs submitted yet.</p>
-                <p className="text-xs text-slate-500">Drivers start and conclude duty shifts in the Driver App.</p>
+                <p className="text-sm font-semibold text-slate-700">No duty logs match the selected filter.</p>
+                <p className="text-xs text-slate-500">Drivers start and conclude duty shifts in the Driver Website or App.</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -2301,9 +2748,9 @@ export const AdminPanel: React.FC = () => {
                       <th className="pb-3 font-bold">Duty & Shift</th>
                       <th className="pb-3 font-bold">Driver Name</th>
                       <th className="pb-3 font-bold">Company / Client</th>
-                      <th className="pb-3 font-bold">Assigned Route</th>
+                      <th className="pb-3 font-bold">Route & Trip ID</th>
                       <th className="pb-3 font-bold">Vehicle Reg</th>
-                      <th className="pb-3 font-bold">Login & Logout Time</th>
+                      <th className="pb-3 font-bold">Login & Logout (Date & Time)</th>
                       <th className="pb-3 font-bold">Odometer (KM)</th>
                       <th className="pb-3 font-bold">Toll / Allowances</th>
                       <th className="pb-3 font-bold">Status</th>
@@ -2311,25 +2758,34 @@ export const AdminPanel: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {dutyLogs.map(d => (
+                    {filteredDutyLogs.map(d => (
                       <tr key={d.id || d._id} className="hover:bg-slate-50 transition-colors">
                         <td className="py-3">
                           <div className="font-mono font-bold text-blue-700">#{(d as any).dutyCode || d.duty_code}</div>
                           <span className="inline-block mt-0.5 px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[10px] font-black border border-blue-200">
-                            {d.shift_name || d.shiftName || (d.externalTripId && d.externalTripId.includes('Shift') ? d.externalTripId.split('-')[0].trim() : 'Shift 1')}
+                            {d.shift_name || d.shiftName || 'Shift 1'}
                           </span>
                         </td>
                         <td className="py-3 font-bold text-slate-900">{d.driverName || d.driver_name}</td>
-                        <td className="py-3 font-medium text-slate-700">{d.companyName || d.company_name}</td>
+                        <td className="py-3 font-bold text-[#071B49]">{d.companyName || d.company_name}</td>
                         <td className="max-w-64 py-3 text-slate-600">
                           <div className="font-semibold">{d.pickupLocation || (d as any).pickup_location || 'Not recorded'} {'->'} {d.destinationLocation || (d as any).destination_location || 'Not recorded'}</div>
                           {(d.routeDetails || (d as any).route_details) && <div className="mt-1 text-[10px] text-slate-400">{d.routeDetails || (d as any).route_details}</div>}
-                          <div className="text-[10px] text-slate-400">Trip ID: {d.externalTripId || d.external_trip_id}</div>
+                          <div className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[10px] font-bold">
+                            <span>Trip ID:</span>
+                            <span>{d.externalTripId || d.external_trip_id || '—'}</span>
+                          </div>
                         </td>
                         <td className="py-3 font-mono text-[#ED1735] font-bold">{d.vehicleReg || d.vehicle_reg}</td>
-                        <td className="py-3 text-slate-600">
-                          <div>In: {d.loginTime || d.login_time || 'Not recorded'}</div>
-                          <div className="text-[11px] text-slate-400">Out: {d.logoutTime || d.logout_time || 'Pending'}</div>
+                        <td className="py-3 text-slate-700 space-y-0.5">
+                          <div className="font-semibold">
+                            <span className="text-[10px] text-emerald-700 uppercase font-black mr-1">In:</span>
+                            {formatDutyDateTime(d.loginTime || d.login_time)}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            <span className="text-[10px] text-rose-700 uppercase font-black mr-1">Out:</span>
+                            {(d.logoutTime || d.logout_time) ? formatDutyDateTime(d.logoutTime || d.logout_time) : 'Pending'}
+                          </div>
                           {d.logoutTime || d.logout_time ? (
                             <div className="text-[10px] font-bold text-emerald-700 mt-0.5 flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
@@ -2439,18 +2895,19 @@ export const AdminPanel: React.FC = () => {
 
                 <button
                   onClick={() => {
-                    const headers = ['Driver Name', 'Phone', 'Assigned Vehicle', 'Days Present', 'Total Shifts/Duties', 'Total KM', 'Base Pay (₹)', 'Attendance Bonus (₹)', 'KM Incentive (₹)', 'Allowances (₹)', 'Net Payable (₹)'];
-                    const rows = attendanceRecords.map(rec => [
+                    const headers = ['Driver Name', 'Phone', 'Assigned Vehicle', 'Days Present', 'Total Shifts', 'Total KM', 'Base Pay (₹)', 'Attendance Bonus (₹)', 'KM Incentive (₹)', 'Allowances (₹)', 'Daily Fuel/Cash Payouts Deducted (₹)', 'Net Payable (₹)'];
+                    const rows = resolvedAttendanceRecords.map(rec => [
                       rec.driver_name || '',
                       rec.phone || '',
                       rec.assigned_vehicle || 'Not Allocated',
                       rec.days_present || 0,
-                      rec.total_duties_completed || 0,
+                      rec.total_shifts_all || rec.total_duties_completed || 0,
                       rec.total_km || 0,
                       rec.base_salary || 0,
                       rec.attendance_bonus || 0,
                       rec.km_incentive || 0,
                       (rec.daily_allowances || 0) + (rec.per_duty_allowance || 0),
+                      rec.payout_deductions || 0,
                       rec.net_payable || 0
                     ]);
                     exportToExcel(`SJT_Driver_Payroll_${attendanceMonth}`, headers, rows);
@@ -2464,15 +2921,16 @@ export const AdminPanel: React.FC = () => {
 
                 <button
                   onClick={() => {
-                    const headers = ['Driver Name', 'Phone', 'Assigned Vehicle', 'Days Worked', 'Total KM', 'Base Pay', 'Incentives', 'Net Salary Payable'];
-                    const rows = attendanceRecords.map(rec => [
+                    const headers = ['Driver Name', 'Phone', 'Assigned Vehicle', 'Days Worked', 'Total KM', 'Base Pay', 'Incentives', 'Fuel/Cash Deducted', 'Net Salary Payable'];
+                    const rows = resolvedAttendanceRecords.map(rec => [
                       rec.driver_name || '',
                       rec.phone || '',
                       rec.assigned_vehicle || 'Not Allocated',
-                      `${rec.days_present || 0} Days (${rec.total_duties_completed || 0} shifts)`,
+                      `${rec.days_present || 0} Days (${rec.total_shifts_all || rec.total_duties_completed || 0} shifts)`,
                       `${rec.total_km || 0} KM`,
                       `₹${(rec.base_salary || 0).toLocaleString('en-IN')}`,
-                      `₹${((rec.attendance_bonus || 0) + (rec.km_incentive || 0) + (rec.daily_allowances || 0)).toLocaleString('en-IN')}`,
+                      `₹${((rec.attendance_bonus || 0) + (rec.km_incentive || 0) + (rec.daily_allowances || 0) + (rec.per_duty_allowance || 0)).toLocaleString('en-IN')}`,
+                      `-₹${(rec.payout_deductions || 0).toLocaleString('en-IN')}`,
                       `₹${(rec.net_payable || 0).toLocaleString('en-IN')}`
                     ]);
                     printSectionTable(`Driver Attendance & Monthly Payroll Audit`, `Pay Period: ${attendanceMonth}`, headers, rows);
@@ -2486,16 +2944,16 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* DRIVER DUTY SETTLEMENT & MONTHLY SALARY CALCULATOR (Matching Handwritten Note from Image 4: 76 shifts × 650 = 49400 - 10800 CNT - 450 Other - 450 TDS = 34300) */}
+            {/* DRIVER DUTY SETTLEMENT & MONTHLY SALARY CALCULATOR (Matching Handwritten Note + Auto Fuel/Cash Pay-Out Deductions) */}
             <div className="bg-gradient-to-r from-blue-50/70 via-indigo-50/50 to-slate-50 p-5 rounded-2xl border border-blue-200 shadow-xs space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-blue-200/60 pb-3">
                 <div>
                   <h4 className="font-black text-sm text-[#071B49] flex items-center gap-2">
                     <Receipt className="w-4 h-4 text-blue-600" />
-                    <span>Driver Duty Shift Salary Settlement Calculator (Handwritten Formula)</span>
+                    <span>Driver Duty Shift Salary Settlement Calculator</span>
                   </h4>
                   <p className="text-xs text-slate-600">
-                    Formula: (Shifts × Rate) − Company Cut (CNT/CHT) − Other Deductions − TDS (1%) = Net Driver Payout
+                    Formula: (Shifts × Rate) − Company Cut (CNT/CHT) − Other Deductions − TDS − Daily CNG/Cash Payouts = Net Driver Payout
                   </p>
                 </div>
                 <span className="text-xs font-mono font-bold bg-white text-blue-900 px-3 py-1 rounded-full border border-blue-300 shadow-xs">
@@ -2509,17 +2967,20 @@ export const AdminPanel: React.FC = () => {
                   <select
                     value={settlementDriverId}
                     onChange={e => {
-                      setSettlementDriverId(e.target.value);
-                      const rec = attendanceRecords.find(r => String(r.driver_id) === e.target.value);
-                      if (rec && rec.total_duties_completed) {
-                        setSettlementShifts(rec.total_duties_completed);
+                      const val = e.target.value;
+                      setSettlementDriverId(val);
+                      if (val) setReportDriverId(val);
+                      const rec = resolvedAttendanceRecords.find(r => String(r.driver_id) === val);
+                      if (rec) {
+                        setSettlementShifts(rec.total_shifts_all || rec.total_duties_completed || 0);
+                        setSettlementAdvances(rec.payout_deductions || 0);
                       }
                     }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800"
                   >
                     <option value="">Select Chauffeur / Driver</option>
                     {drivers.map(d => (
-                      <option key={d.id || d._id} value={d.id || d._id}>{d.name} ({d.assignedVehicleReg || 'No Assigned Car'})</option>
+                      <option key={d.id || (d as any)._id} value={String(d.id || (d as any)._id)}>{d.name} ({d.assignedVehicleReg || 'No Assigned Car'})</option>
                     ))}
                   </select>
                 </div>
@@ -2528,7 +2989,7 @@ export const AdminPanel: React.FC = () => {
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Total Shifts Completed</label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
                     value={settlementShifts}
                     onChange={e => setSettlementShifts(Number(e.target.value))}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-800"
@@ -2554,7 +3015,7 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs pt-1">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Company Cut / Rent (CNT) (₹)</label>
                   <input
@@ -2589,6 +3050,18 @@ export const AdminPanel: React.FC = () => {
                 </div>
 
                 <div>
+                  <label className="block text-[11px] font-bold text-rose-800 mb-1">Daily CNG / Cash Payouts (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={settlementAdvances}
+                    onChange={e => setSettlementAdvances(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-rose-50 border border-rose-400 rounded-xl text-xs font-mono font-black text-rose-800"
+                    title="Auto-populated from Daily Pay-Out entries for this driver in selected month"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Net Payout to Driver</label>
                   <div className="px-3 py-2 bg-[#071B49] text-white border border-blue-900 rounded-xl font-mono font-black text-sm text-center">
                     ₹{Math.max(0, (settlementShifts * settlementRatePerShift) - settlementCompanyRent - settlementOtherDeductions - settlementTds - settlementAdvances).toLocaleString('en-IN')}
@@ -2596,9 +3069,29 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
+              {(() => {
+                const selRec = resolvedAttendanceRecords.find(r => String(r.driver_id) === settlementDriverId);
+                if (!selRec || !selRec.payout_items || selRec.payout_items.length === 0) return null;
+                return (
+                  <div className="p-3 bg-rose-50/80 border border-rose-200 rounded-xl space-y-1.5">
+                    <div className="text-[11px] font-black text-rose-900 flex items-center justify-between">
+                      <span>Auto-Matched Daily CNG Fuel / Cash Pay-Outs ({attendanceMonth}) — {selRec.driver_name}</span>
+                      <span className="font-mono">-₹{(selRec.payout_deductions || 0).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selRec.payout_items.map(pi => (
+                        <span key={pi.id} className="text-[10px] font-bold bg-white border border-rose-200 text-rose-800 px-2 py-0.5 rounded-lg">
+                          {pi.date}: {pi.title || pi.category} — ₹{(Number(pi.amount) || 0).toLocaleString('en-IN')}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
                 <span className="text-[11px] text-slate-500 font-medium">
-                  Matches client's handwritten settlement formula: 76 shifts × ₹650 = ₹49,400 − ₹10,800 CNT − ₹450 − ₹450 TDS = ₹34,300 Net
+                  Formula: Shifts × Rate − CNT − Other − TDS − Auto Fuel/Cash Pay-Outs = Net Driver Payout
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -2629,10 +3122,10 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const d = drivers.find(dr => String(dr.id || dr._id) === settlementDriverId) || (drivers[0] || { name: 'Ramesh Kumar', id: 'DRV-101', phone: '+91 99009 75920', assignedVehicleReg: 'KA 05 AB 1234' });
+                      const d = drivers.find(dr => String(dr.id || (dr as any)._id) === settlementDriverId) || (drivers[0] || { name: 'Ramesh Kumar', id: 'DRV-101', phone: '+91 99009 75920', assignedVehicleReg: 'KA 05 AB 1234' });
                       const net = Math.max(0, (settlementShifts * settlementRatePerShift) - settlementCompanyRent - settlementOtherDeductions - settlementTds - settlementAdvances);
                       openPayslipModal({
-                        driverId: d.id || d._id || 'DRV-101',
+                        driverId: d.id || (d as any)._id || 'DRV-101',
                         driverName: d.name,
                         driverPhone: d.phone,
                         vehicleReg: d.assignedVehicleReg || 'KA 05 AB 1234',
@@ -2663,7 +3156,164 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
 
-            {attendanceRecords.length === 0 ? (
+            {/* DRIVER WEEKLY & MONTHLY ALL-DATES SHIFT REPORT */}
+            {activeReportDriverRecord && (
+              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                  <div>
+                    <h4 className="font-black text-sm text-[#071B49] flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-indigo-600" />
+                      <span>Weekly & Monthly All-Dates Shift Breakdown ({attendanceMonth})</span>
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      Every date of the month (supports 10+ daily shifts across multiple companies), weekly rollups & daily CNG/cash payouts
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={String(activeReportDriverRecord.driver_id)}
+                      onChange={e => {
+                        setReportDriverId(e.target.value);
+                        setSettlementDriverId(e.target.value);
+                        const rec = resolvedAttendanceRecords.find(r => String(r.driver_id) === e.target.value);
+                        if (rec) {
+                          setSettlementShifts(rec.total_shifts_all || rec.total_duties_completed || 0);
+                          setSettlementAdvances(rec.payout_deductions || 0);
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800"
+                    >
+                      {resolvedAttendanceRecords.map(r => (
+                        <option key={r.driver_id} value={String(r.driver_id)}>
+                          {r.driver_name} ({r.total_shifts_all || r.total_duties_completed || 0} shifts)
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAllMonthDates(!showAllMonthDates)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${showAllMonthDates ? 'bg-[#071B49] text-white border-[#071B49]' : 'bg-white text-slate-700 border-slate-300'}`}
+                    >
+                      {showAllMonthDates ? 'Showing All Dates (01–31)' : 'Worked Days Only'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const rows = (activeReportDriverRecord.daily_breakdown || [])
+                          .filter(d => showAllMonthDates || d.shifts_count > 0 || d.payout_deductions > 0)
+                          .map(d => [
+                            d.date,
+                            `Week ${Math.min(5, Math.ceil(d.day / 7))}`,
+                            d.shifts_count,
+                            d.companies.join(', ') || '—',
+                            (d.duties || []).map(s => `${s.shift_name} (${s.trip_id || s.duty_code})`).join(' | ') || 'No Shift',
+                            `${d.total_km} KM`,
+                            d.payout_deductions
+                          ]);
+                        exportToExcel(
+                          `SJT_Shift_Calendar_${activeReportDriverRecord.driver_name.replace(/\s+/g, '_')}_${attendanceMonth}`,
+                          ['Date', 'Week', 'Total Shifts', 'Companies', 'Shift Details & Trip IDs', 'KM Run', 'Fuel/Cash Payout Deducted (₹)'],
+                          rows
+                        );
+                      }}
+                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold border border-emerald-300 cursor-pointer flex items-center gap-1"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Export Dates CSV</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* WEEKLY TOTAL CARDS (WEEK 1 TO WEEK 5 + MONTH TOTAL) */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  {(activeReportDriverRecord.weekly_breakdown || []).map(w => (
+                    <div key={w.week} className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs space-y-1">
+                      <div className="text-[10px] font-black uppercase text-indigo-700">{w.label}</div>
+                      <div className="text-base font-black text-[#071B49]">{w.shifts_count} Shifts</div>
+                      <div className="text-[10px] text-slate-500 font-semibold">{w.days_worked} days · {w.total_km} KM</div>
+                      <div className="text-[10px] font-bold text-rose-600">
+                        Payouts: -₹{(w.payout_deductions || 0).toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  ))}
+                  <div className="bg-[#071B49] text-white p-3 rounded-xl border border-blue-900 shadow-sm space-y-1">
+                    <div className="text-[10px] font-black uppercase text-amber-300">Month Total</div>
+                    <div className="text-base font-black">{activeReportDriverRecord.total_shifts_all || activeReportDriverRecord.total_duties_completed || 0} Shifts</div>
+                    <div className="text-[10px] text-blue-200 font-semibold">{activeReportDriverRecord.days_present} days · {activeReportDriverRecord.total_km} KM</div>
+                    <div className="text-[10px] font-bold text-rose-300">
+                      Deducted: -₹{(activeReportDriverRecord.payout_deductions || 0).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* ALL-DATES CALENDAR TABLE */}
+                <div className="overflow-x-auto max-h-96 overflow-y-auto border border-slate-200 rounded-xl bg-white">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-100 sticky top-0 z-10 border-b text-slate-600 text-[10px] uppercase">
+                      <tr>
+                        <th className="p-2.5 font-bold">Date</th>
+                        <th className="p-2.5 font-bold">Week</th>
+                        <th className="p-2.5 font-bold">Shifts Done</th>
+                        <th className="p-2.5 font-bold">Companies & Trip IDs (Login / Logout Date & Time)</th>
+                        <th className="p-2.5 font-bold">Total KM</th>
+                        <th className="p-2.5 font-bold text-right">Daily Fuel / Cash Payout</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(activeReportDriverRecord.daily_breakdown || [])
+                        .filter(d => showAllMonthDates || d.shifts_count > 0 || d.payout_deductions > 0)
+                        .map(day => (
+                          <tr key={day.date} className={day.shifts_count > 0 ? 'bg-white hover:bg-blue-50/40' : 'bg-slate-50/50 text-slate-400'}>
+                            <td className="p-2.5 font-mono font-bold whitespace-nowrap text-slate-800">{day.date}</td>
+                            <td className="p-2.5 whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold">W{Math.min(5, Math.ceil(day.day / 7))}</span>
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${day.shifts_count >= 10 ? 'bg-purple-100 text-purple-800 border border-purple-300' : day.shifts_count > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'}`}>
+                                {day.shifts_count} {day.shifts_count === 1 ? 'Shift' : 'Shifts'}
+                              </span>
+                            </td>
+                            <td className="p-2.5">
+                              {(!day.duties || day.duties.length === 0) ? (
+                                <span className="text-[11px] text-slate-400 italic">No shift logged</span>
+                              ) : (
+                                <div className="space-y-1">
+                                  {day.duties.map((s, idx) => (
+                                    <div key={`${day.date}-${idx}`} className="flex flex-wrap items-center gap-1.5 text-[11px] bg-slate-50 px-2 py-1 rounded border border-slate-200">
+                                      <span className="font-black text-blue-800">{s.shift_name}</span>
+                                      <span className="font-bold text-[#071B49]">{s.company_name || 'Company'}</span>
+                                      <span className="font-mono text-[10px] bg-indigo-100 text-indigo-900 px-1.5 py-0.5 rounded font-bold">
+                                        Trip: {s.trip_id || s.duty_code || '—'}
+                                      </span>
+                                      <span className="text-[10px] text-slate-500">
+                                        {s.login_time} → {s.logout_time || 'Pending'}
+                                      </span>
+                                      <span className="ml-auto font-mono font-bold text-emerald-700">{s.daily_km} KM</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </td>
+                            <td className="p-2.5 font-mono font-bold whitespace-nowrap">{day.total_km} KM</td>
+                            <td className="p-2.5 text-right whitespace-nowrap">
+                              {day.payout_deductions > 0 ? (
+                                <span className="font-mono font-black text-rose-700">-₹{day.payout_deductions.toLocaleString('en-IN')}</span>
+                              ) : (
+                                <span className="text-slate-300">₹0</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {resolvedAttendanceRecords.length === 0 ? (
               <div className="p-12 text-center text-slate-400 border border-dashed rounded-xl space-y-2">
                 <Users className="w-10 h-10 mx-auto text-slate-300" />
                 <p className="text-sm font-semibold text-slate-700">No driver partners available for {attendanceMonth}.</p>
@@ -2679,15 +3329,14 @@ export const AdminPanel: React.FC = () => {
                       <th className="p-3 font-bold">Attendance (Days Worked)</th>
                       <th className="p-3 font-bold">Total KM Run</th>
                       <th className="p-3 font-bold">Base Pay (₹)</th>
-                      <th className="p-3 font-bold">Attendance Incentive</th>
-                      <th className="p-3 font-bold">KM Incentive</th>
-                      <th className="p-3 font-bold">Allowances</th>
+                      <th className="p-3 font-bold">Incentives & Allowances</th>
+                      <th className="p-3 font-bold">Fuel / Cash Deducted</th>
                       <th className="p-3 font-bold">Net Salary Payable</th>
                       <th className="p-3 font-bold text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 font-medium">
-                    {attendanceRecords.map(rec => (
+                    {resolvedAttendanceRecords.map(rec => (
                       <tr key={rec.driver_id} className="hover:bg-slate-50">
                         <td className="p-3 font-bold text-slate-900">
                           <div>{rec.driver_name}</div>
@@ -2698,35 +3347,53 @@ export const AdminPanel: React.FC = () => {
                           <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
                             {rec.days_present} Days
                           </span>
-                          <div className="text-[10px] text-slate-400 mt-0.5">{rec.total_duties_completed} duty shifts</div>
+                          <div className="text-[10px] text-slate-500 mt-0.5 font-bold">{rec.total_shifts_all || rec.total_duties_completed} duty shifts</div>
                         </td>
                         <td className="p-3 font-bold text-slate-700">{rec.total_km} KM</td>
                         <td className="p-3">₹{rec.base_salary.toLocaleString('en-IN')}</td>
-                        <td className="p-3 text-emerald-700">+₹{rec.attendance_bonus.toLocaleString('en-IN')}</td>
-                        <td className="p-3 text-emerald-700">+₹{rec.km_incentive.toLocaleString('en-IN')}</td>
-                        <td className="p-3 text-amber-700">+₹{(rec.daily_allowances + (rec.per_duty_allowance || 0)).toLocaleString('en-IN')}<div className="text-[10px] text-slate-400">Duty pay included</div></td>
+                        <td className="p-3 text-emerald-700">
+                          <div>+₹{((rec.attendance_bonus || 0) + (rec.km_incentive || 0) + (rec.daily_allowances || 0) + (rec.per_duty_allowance || 0)).toLocaleString('en-IN')}</div>
+                          <div className="text-[10px] text-slate-400">KM + Duty allowances</div>
+                        </td>
+                        <td className="p-3 text-rose-700 font-bold">
+                          -₹{(rec.payout_deductions || 0).toLocaleString('en-IN')}
+                          <div className="text-[10px] text-slate-400 font-normal">CNG / Cash Advances</div>
+                        </td>
                         <td className="p-3">
                           <span className="text-sm font-black text-[#ED1735]">
                             ₹{rec.net_payable.toLocaleString('en-IN')}
                           </span>
                         </td>
-                        <td className="p-3 text-right">
+                        <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReportDriverId(String(rec.driver_id));
+                              setSettlementDriverId(String(rec.driver_id));
+                              setSettlementShifts(rec.total_shifts_all || rec.total_duties_completed || 0);
+                              setSettlementAdvances(rec.payout_deductions || 0);
+                            }}
+                            className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                          >
+                            View Dates
+                          </button>
                           <button
                             onClick={() => {
-                              const shifts = rec.total_duties_completed || rec.days_present || 76;
+                              const shifts = rec.total_shifts_all || rec.total_duties_completed || rec.days_present || 0;
                               const rate = 650;
                               const gross = shifts * rate;
-                              const cnt = 10800;
-                              const other = 450;
-                              const tds = 450;
-                              const net = Math.max(0, gross - cnt - other - tds);
+                              const cnt = shifts > 0 ? settlementCompanyRent : 0;
+                              const other = shifts > 0 ? settlementOtherDeductions : 0;
+                              const tds = shifts > 0 ? settlementTds : 0;
+                              const advances = rec.payout_deductions || 0;
+                              const net = Math.max(0, gross - cnt - other - tds - advances);
                               openPayslipModal({
                                 driverId: rec.driver_id,
                                 driverName: rec.driver_name,
                                 driverPhone: rec.phone,
                                 vehicleReg: rec.assigned_vehicle || 'KA 05 AB 1234',
                                 month: attendanceMonth,
-                                dutyDays: rec.days_present || 26,
+                                dutyDays: rec.days_present || 0,
                                 totalShifts: shifts,
                                 ratePerShift: rate,
                                 shiftEarnings: gross,
@@ -2737,8 +3404,8 @@ export const AdminPanel: React.FC = () => {
                                 companyRentDeduction: cnt,
                                 otherDeductions: other,
                                 tdsDeduction: tds,
-                                advances: 0,
-                                deductions: cnt + other + tds,
+                                advances,
+                                deductions: cnt + other + tds + advances,
                                 netPayout: net,
                                 status: 'PREPARED'
                               });
@@ -3129,11 +3796,28 @@ export const AdminPanel: React.FC = () => {
                         ...(k.documents?.pan ? [['pan', 'PAN Card (IT Department)'] as [string, string]] : [])
                       ];
 
-                      const openDocItem = async (item: any) => {
+                      const openDocItem = async (item: any, docKey?: string) => {
                         const directSrc = item?.data || item?.data_url || item?.url || '';
                         if (directSrc) {
                           setDocPreviewUrl(directSrc);
                           return;
+                        }
+                        if (item?.has_data && docKey) {
+                          try {
+                            const resp = await fetch(`${ADMIN_API_BASE}/api/admin/kyc/${encodeURIComponent(k.id)}/document/${encodeURIComponent(docKey)}`, {
+                              headers: adminAuthHeaders()
+                            });
+                            if (!resp.ok) throw new Error('Failed to load document file');
+                            const payload = await resp.json();
+                            const fetchedSrc = payload?.data || payload?.data_url || payload?.url || '';
+                            if (fetchedSrc) {
+                              setDocPreviewUrl(fetchedSrc);
+                              return;
+                            }
+                          } catch (error) {
+                            alert(error instanceof Error ? error.message : 'Could not fetch document.');
+                            return;
+                          }
                         }
                         if (item?.storage_key) {
                           try {
@@ -3148,7 +3832,7 @@ export const AdminPanel: React.FC = () => {
 
                       const renderDocRow = (key: string, label: string, item: any, reviewKey = key) => {
                         const directSrc = item?.data || item?.data_url || item?.url || '';
-                        const hasFile = Boolean(directSrc || item?.storage_key);
+                        const hasFile = Boolean(directSrc || item?.storage_key || item?.has_data);
                         const isImg = directSrc.startsWith('data:image') || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(directSrc);
                         const isPdf = directSrc.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(directSrc) || /\.pdf$/i.test(item?.file_name || '');
                         return (
@@ -3157,7 +3841,7 @@ export const AdminPanel: React.FC = () => {
                               {isImg ? (
                                 <button
                                   type="button"
-                                  onClick={() => openDocItem(item)}
+                                  onClick={() => openDocItem(item, key)}
                                   className="w-8 h-8 rounded-md overflow-hidden border border-slate-300 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-500 transition"
                                   title="Click to enlarge"
                                 >
@@ -3186,7 +3870,7 @@ export const AdminPanel: React.FC = () => {
                               {hasFile && (
                                 <button
                                   type="button"
-                                  onClick={() => openDocItem(item)}
+                                  onClick={() => openDocItem(item, key)}
                                   className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold cursor-pointer flex items-center gap-1"
                                 >
                                   <Eye className="w-3 h-3" />
@@ -3240,15 +3924,15 @@ export const AdminPanel: React.FC = () => {
                         <div className="text-center">
                           <button
                             type="button"
-                            onClick={() => liveFaceSrc && setDocPreviewUrl(liveFaceSrc)}
-                            disabled={!liveFaceSrc}
+                            onClick={() => openDocItem(k.documents?.passport_photo || { data: liveFaceSrc }, 'passport_photo')}
+                            disabled={!liveFaceSrc && !k.documents?.passport_photo?.has_data && !k.documents?.passport_photo?.storage_key}
                             className="w-14 h-14 rounded-xl overflow-hidden border-2 border-emerald-500 relative shadow-sm cursor-pointer disabled:cursor-default block"
-                            title={liveFaceSrc ? 'Click to preview photo' : 'No portrait uploaded'}
+                            title={(liveFaceSrc || k.documents?.passport_photo?.has_data) ? 'Click to preview photo' : 'No portrait uploaded'}
                           >
                             {facePreviewIsImage
                               ? <img src={liveFaceSrc} alt="Driver Photo" className="w-full h-full object-cover" />
-                              : liveFaceSrc
-                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View File</span>
+                              : (liveFaceSrc || k.documents?.passport_photo?.has_data)
+                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View Photo</span>
                                 : <span className="flex h-full items-center justify-center px-1 text-[8px] text-slate-500">No photo</span>}
                             <div className="absolute top-0 inset-x-0 bg-emerald-600 text-white text-[7px] font-bold">
                               DRIVER PHOTO
@@ -3269,15 +3953,15 @@ export const AdminPanel: React.FC = () => {
                         <div className="text-center">
                           <button
                             type="button"
-                            onClick={() => dlPhotoSrc && setDocPreviewUrl(dlPhotoSrc)}
-                            disabled={!dlPhotoSrc}
+                            onClick={() => openDocItem(k.documents?.dl || { data: dlPhotoSrc }, 'dl')}
+                            disabled={!dlPhotoSrc && !k.documents?.dl?.has_data && !k.documents?.dl?.storage_key}
                             className="w-14 h-14 rounded-xl overflow-hidden border-2 border-blue-500 relative shadow-sm cursor-pointer disabled:cursor-default block"
-                            title={dlPhotoSrc ? 'Click to preview DL' : 'No DL image'}
+                            title={(dlPhotoSrc || k.documents?.dl?.has_data) ? 'Click to preview DL' : 'No DL image'}
                           >
                             {dlPreviewIsImage
                               ? <img src={dlPhotoSrc} alt="DL Photo" className="w-full h-full object-cover" />
-                              : dlPhotoSrc
-                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View DL PDF</span>
+                              : (dlPhotoSrc || k.documents?.dl?.has_data)
+                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View DL</span>
                                 : <span className="flex h-full items-center justify-center px-1 text-[8px] text-slate-500">No DL</span>}
                             <div className="absolute top-0 inset-x-0 bg-blue-600 text-white text-[7px] font-bold">
                               DRIVER DL
@@ -3795,10 +4479,11 @@ export const AdminPanel: React.FC = () => {
                     onClick={() => {
                       setPayoutForm({
                         amount: '',
-                        category: 'DRIVER_DUTY_SETTLEMENT',
+                        category: 'CNG / Petrol / Diesel Fuel (Driver)',
                         title: '',
                         party_name: drivers.length > 0 ? drivers[0].name : '',
                         party_type: 'DRIVER',
+                        driver_id: drivers.length > 0 ? String(drivers[0].id || (drivers[0] as any)._id || '') : '',
                         payment_mode: 'UPI',
                         reference_no: `IMPS-${Math.floor(100000 + Math.random() * 900000)}`,
                         related_duty_code: '',
@@ -5489,9 +6174,9 @@ export const AdminPanel: React.FC = () => {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  value={assignedVehicleReg || selectedKycToApprove.vehicle_reg || ''}
+                  value={assignedVehicleReg}
                   onChange={e => setAssignedVehicleReg(e.target.value.toUpperCase())}
-                  placeholder="e.g. KA 05 AB 1234"
+                  placeholder="Enter exact vehicle reg (e.g. KA04AF2558)"
                   className="flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-black font-mono text-amber-700 focus:outline-none focus:border-blue-500"
                 />
                 <select
@@ -5509,21 +6194,52 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* Password Ownership Clarification */}
-            <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-900 space-y-1">
-              <div className="font-bold flex items-center gap-1.5 text-emerald-800">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Driver Sets Their Own Password</span>
+            {/* Driver Login & Admin PIN / Connection Override */}
+            <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5">
+              <div className="text-xs font-black text-[#071B49] flex items-center justify-between">
+                <span>Driver App & Website Connection Credentials</span>
+                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">Synced to PostgreSQL</span>
               </div>
-              <p className="text-[11px] text-emerald-700 leading-snug">
-                Driver created their mobile login and secret security password during registration. Approving will immediately unlock their <strong>Company Duty (Shift 1 to 10+)</strong> and <strong>Daily Passenger Trips</strong> dashboard. Driver logs in with their own mobile and password.
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-1">Driver Login ID (Email / Mobile)</label>
+                  <input
+                    type="text"
+                    value={driverLoginId}
+                    onChange={e => setDriverLoginId(e.target.value)}
+                    placeholder="driver.mobile@sjttravels.com"
+                    className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl text-[11px] font-mono font-bold text-slate-800 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 block mb-1">Set / Reset Password or PIN (Optional)</label>
+                  <div className="relative">
+                    <input
+                      type={showDriverPassword ? 'text' : 'password'}
+                      value={driverPassword}
+                      onChange={e => setDriverPassword(e.target.value)}
+                      placeholder="Leave blank to keep driver's PIN"
+                      className="w-full px-2.5 pr-12 py-2 bg-white border border-slate-300 rounded-xl text-[11px] font-mono font-bold text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowDriverPassword(!showDriverPassword)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-blue-600 cursor-pointer"
+                    >
+                      {showDriverPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[10px] text-slate-500 leading-snug">
+                Driver can sign in on the SJT Driver App & Driver Website using mobile <strong className="font-mono">{selectedKycToApprove.driver_phone}</strong> or the Login ID above. Enter a new PIN/Password only if you want to set or reset it now.
               </p>
             </div>
 
             <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
               <Award className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
               <div>
-                <strong>Verification Approval:</strong> Confirming approval verifies all 12 KYC documents, binds vehicle <strong className="font-mono">{assignedVehicleReg || selectedKycToApprove.vehicle_reg || 'KA 05 AB 1234'}</strong> to driver, and sets status to <strong className="text-emerald-700 font-bold">APPROVED</strong> in PostgreSQL database.
+                <strong>Verification Approval:</strong> Confirming approval verifies all KYC documents, binds vehicle <strong className="font-mono">{assignedVehicleReg || selectedKycToApprove.vehicle_reg || '—'}</strong> to driver, and sets status to <strong className="text-emerald-700 font-bold">APPROVED</strong> in PostgreSQL database.
               </div>
             </div>
 
@@ -6335,6 +7051,34 @@ export const AdminPanel: React.FC = () => {
                   </div>
 
                   <form onSubmit={handleCreatePayout} className="p-6 space-y-4">
+                    <div className="p-3 bg-rose-50/70 border border-rose-200 rounded-xl space-y-1.5">
+                      <label className="block text-xs font-bold text-rose-900">
+                        Link to Driver Partner (Auto-Deducts Daily CNG Fuel / Cash Advance from Monthly Salary)
+                      </label>
+                      <select
+                        value={payoutForm.driver_id}
+                        onChange={(e) => {
+                          const drvId = e.target.value;
+                          const drv = drivers.find(x => String(x.id || (x as any)._id) === drvId);
+                          setPayoutForm(prev => ({
+                            ...prev,
+                            driver_id: drvId,
+                            party_name: drv ? `${drv.name} (${drv.assignedVehicleReg || 'Driver'})` : prev.party_name,
+                            party_type: drv ? 'DRIVER' : prev.party_type,
+                            title: drv && !prev.title ? `${prev.category || 'CNG Fuel / Cash Advance'} — ${drv.name}` : prev.title
+                          }));
+                        }}
+                        className="w-full px-3 py-2 bg-white border border-rose-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      >
+                        <option value="">-- Optional: Select Driver for Monthly Salary Deduction --</option>
+                        {drivers.map(d => (
+                          <option key={d.id || (d as any)._id} value={String(d.id || (d as any)._id)}>
+                            {d.name} ({d.assignedVehicleReg || 'No Assigned Vehicle'}) · {d.phone}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -6444,7 +7188,7 @@ export const AdminPanel: React.FC = () => {
                                 } else if (val.startsWith('DRV:')) {
                                   const drvId = val.replace('DRV:', '');
                                   const d = drivers.find(x => String(x.id || (x as any)._id) === drvId);
-                                  if (d) setPayoutForm({ ...payoutForm, party_name: `${d.name} (${d.assignedVehicleReg || 'Driver'})`, party_type: 'SJT Chauffeur / Driver' as any });
+                                  if (d) setPayoutForm({ ...payoutForm, driver_id: drvId, party_name: `${d.name} (${d.assignedVehicleReg || 'Driver'})`, party_type: 'SJT Chauffeur / Driver' as any });
                                 } else if (val.startsWith('COMP:')) {
                                   const compId = val.replace('COMP:', '');
                                   const c = savedCompanies.find(x => x.id === compId);
