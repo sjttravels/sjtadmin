@@ -254,6 +254,26 @@ export const AdminPanel: React.FC = () => {
   // 5. Duty Edit Modal
   const [editingDuty, setEditingDuty] = useState<any | null>(null);
 
+  // 5b. Admin Driver KYC Edit & Replace Documents Modal
+  const [editingKycRecord, setEditingKycRecord] = useState<any | null>(null);
+  const [editingKycForm, setEditingKycForm] = useState({
+    driver_name: '',
+    driver_phone: '',
+    license_number: '',
+    aadhar_number: '',
+    pan_number: '',
+    vehicle_reg: '',
+    vehicle_model: '',
+    experience_years: '',
+    address: '',
+    father_name: '',
+    dob: '',
+    education: ''
+  });
+  const [editingKycDocs, setEditingKycDocs] = useState<Record<string, { file_name: string; data: string }>>({});
+  const [editingKycReplaceAll, setEditingKycReplaceAll] = useState(false);
+  const [savingKycEdit, setSavingKycEdit] = useState(false);
+
   // 6. Company Accounts & Invoicing State
   const [accountsSubTab, setAccountsSubTab] = useState<'ALL_TX' | 'PAY_INS' | 'PAY_OUTS' | 'INVOICES' | 'SETTLEMENTS'>('ALL_TX');
   const [searchTx, setSearchTx] = useState('');
@@ -3770,10 +3790,20 @@ export const AdminPanel: React.FC = () => {
 
                     {/* BIOMETRIC FACE COMPARISON WIDGET */}
                     {(() => {
+                      const adminToken = typeof window !== 'undefined' ? (window.localStorage.getItem('sjt_token') || '') : '';
+                      const docVer = encodeURIComponent(String(k.submitted_at || k.verified_at || '1'));
+                      const buildRawDocUrl = (docKey: string) =>
+                        `${ADMIN_API_BASE}/api/admin/kyc/${encodeURIComponent(k.id)}/document/${encodeURIComponent(docKey)}?raw=1&v=${docVer}${adminToken ? `&token=${encodeURIComponent(adminToken)}` : ''}`;
+
                       const liveFaceSrc = k.live_face_photo_url || k.face_document?.data || k.face_document?.data_url || k.documents?.passport_photo?.data || k.documents?.passport_photo?.data_url || '';
                       const dlPhotoSrc = k.license_doc_url || k.documents?.dl?.data || k.documents?.dl?.data_url || '';
-                      const facePreviewIsImage = liveFaceSrc.startsWith('data:image') || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(liveFaceSrc);
-                      const dlPreviewIsImage = dlPhotoSrc.startsWith('data:image') || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(dlPhotoSrc);
+                      const hasRemoteFace = Boolean(liveFaceSrc || k.has_face_photo || k.face_document?.has_data || k.documents?.passport_photo?.has_data || k.documents?.passport_photo?.storage_key);
+                      const hasRemoteDl = Boolean(dlPhotoSrc || k.has_license_doc || k.documents?.dl?.has_data || k.documents?.dl?.storage_key);
+                      const dlIsPdf = /\.pdf$/i.test(k.documents?.dl?.file_name || '') || dlPhotoSrc.startsWith('data:application/pdf');
+                      const faceThumbUrl = liveFaceSrc || (hasRemoteFace ? buildRawDocUrl('passport_photo') : '');
+                      const dlThumbUrl = dlPhotoSrc || (hasRemoteDl && !dlIsPdf ? buildRawDocUrl('dl') : '');
+                      const facePreviewIsImage = Boolean(faceThumbUrl);
+                      const dlPreviewIsImage = Boolean(dlThumbUrl && !dlIsPdf);
 
                       const vehicleDocRows: [string, string][] = [
                         ['rc', '1. RC Card (Registration Certificate)'],
@@ -3802,7 +3832,7 @@ export const AdminPanel: React.FC = () => {
                           setDocPreviewUrl(directSrc);
                           return;
                         }
-                        if (item?.has_data && docKey) {
+                        if ((item?.has_data || (docKey === 'passport_photo' && hasRemoteFace) || (docKey === 'dl' && hasRemoteDl)) && docKey) {
                           try {
                             const resp = await fetch(`${ADMIN_API_BASE}/api/admin/kyc/${encodeURIComponent(k.id)}/document/${encodeURIComponent(docKey)}`, {
                               headers: adminAuthHeaders()
@@ -3833,8 +3863,9 @@ export const AdminPanel: React.FC = () => {
                       const renderDocRow = (key: string, label: string, item: any, reviewKey = key) => {
                         const directSrc = item?.data || item?.data_url || item?.url || '';
                         const hasFile = Boolean(directSrc || item?.storage_key || item?.has_data);
-                        const isImg = directSrc.startsWith('data:image') || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(directSrc);
                         const isPdf = directSrc.startsWith('data:application/pdf') || /\.pdf(\?|$)/i.test(directSrc) || /\.pdf$/i.test(item?.file_name || '');
+                        const thumbUrl = directSrc || (hasFile && !isPdf ? buildRawDocUrl(key) : '');
+                        const isImg = Boolean(thumbUrl && !isPdf);
                         return (
                           <div key={key} className="flex items-center justify-between p-1.5 bg-slate-50 rounded-lg border border-slate-100 text-xs gap-2">
                             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -3842,10 +3873,10 @@ export const AdminPanel: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => openDocItem(item, key)}
-                                  className="w-8 h-8 rounded-md overflow-hidden border border-slate-300 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-500 transition"
+                                  className="w-8 h-8 rounded-md overflow-hidden border border-slate-300 shrink-0 cursor-pointer hover:ring-2 hover:ring-blue-500 transition bg-white"
                                   title="Click to enlarge"
                                 >
-                                  <img src={directSrc} alt={label} className="w-full h-full object-cover" />
+                                  <img src={thumbUrl} alt={label} loading="lazy" className="w-full h-full object-cover" />
                                 </button>
                               ) : (
                                 <div className="w-8 h-8 rounded-md bg-slate-200 border border-slate-300 flex items-center justify-center shrink-0 text-[9px] font-black text-slate-600">
@@ -3924,16 +3955,14 @@ export const AdminPanel: React.FC = () => {
                         <div className="text-center">
                           <button
                             type="button"
-                            onClick={() => openDocItem(k.documents?.passport_photo || { data: liveFaceSrc }, 'passport_photo')}
-                            disabled={!liveFaceSrc && !k.documents?.passport_photo?.has_data && !k.documents?.passport_photo?.storage_key}
-                            className="w-14 h-14 rounded-xl overflow-hidden border-2 border-emerald-500 relative shadow-sm cursor-pointer disabled:cursor-default block"
-                            title={(liveFaceSrc || k.documents?.passport_photo?.has_data) ? 'Click to preview photo' : 'No portrait uploaded'}
+                            onClick={() => openDocItem(k.documents?.passport_photo || { data: liveFaceSrc, has_data: hasRemoteFace }, 'passport_photo')}
+                            disabled={!hasRemoteFace}
+                            className="w-14 h-14 rounded-xl overflow-hidden border-2 border-emerald-500 relative shadow-sm cursor-pointer disabled:cursor-default block bg-slate-100"
+                            title={hasRemoteFace ? 'Click to preview photo' : 'No portrait uploaded'}
                           >
                             {facePreviewIsImage
-                              ? <img src={liveFaceSrc} alt="Driver Photo" className="w-full h-full object-cover" />
-                              : (liveFaceSrc || k.documents?.passport_photo?.has_data)
-                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View Photo</span>
-                                : <span className="flex h-full items-center justify-center px-1 text-[8px] text-slate-500">No photo</span>}
+                              ? <img src={faceThumbUrl} alt="Driver Photo" loading="lazy" className="w-full h-full object-cover" />
+                              : <span className="flex h-full items-center justify-center px-1 text-[8px] text-slate-500">No photo</span>}
                             <div className="absolute top-0 inset-x-0 bg-emerald-600 text-white text-[7px] font-bold">
                               DRIVER PHOTO
                             </div>
@@ -3953,15 +3982,15 @@ export const AdminPanel: React.FC = () => {
                         <div className="text-center">
                           <button
                             type="button"
-                            onClick={() => openDocItem(k.documents?.dl || { data: dlPhotoSrc }, 'dl')}
-                            disabled={!dlPhotoSrc && !k.documents?.dl?.has_data && !k.documents?.dl?.storage_key}
-                            className="w-14 h-14 rounded-xl overflow-hidden border-2 border-blue-500 relative shadow-sm cursor-pointer disabled:cursor-default block"
-                            title={(dlPhotoSrc || k.documents?.dl?.has_data) ? 'Click to preview DL' : 'No DL image'}
+                            onClick={() => openDocItem(k.documents?.dl || { data: dlPhotoSrc, has_data: hasRemoteDl }, 'dl')}
+                            disabled={!hasRemoteDl}
+                            className="w-14 h-14 rounded-xl overflow-hidden border-2 border-blue-500 relative shadow-sm cursor-pointer disabled:cursor-default block bg-slate-100"
+                            title={hasRemoteDl ? 'Click to preview DL' : 'No DL image'}
                           >
                             {dlPreviewIsImage
-                              ? <img src={dlPhotoSrc} alt="DL Photo" className="w-full h-full object-cover" />
-                              : (dlPhotoSrc || k.documents?.dl?.has_data)
-                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View DL</span>
+                              ? <img src={dlThumbUrl} alt="DL Photo" loading="lazy" className="w-full h-full object-cover" />
+                              : hasRemoteDl
+                                ? <span className="flex h-full items-center justify-center px-1 text-[8px] font-bold text-blue-700 bg-blue-50">View DL PDF</span>
                                 : <span className="flex h-full items-center justify-center px-1 text-[8px] text-slate-500">No DL</span>}
                             <div className="absolute top-0 inset-x-0 bg-blue-600 text-white text-[7px] font-bold">
                               DRIVER DL
@@ -3970,13 +3999,33 @@ export const AdminPanel: React.FC = () => {
                         </div>
                       </div>
 
-                      {!k.documents && <button
-                        onClick={() => alert('This legacy KYC record has no individual private document uploads. Ask the driver to submit documents through the current driver onboarding screen.')}
-                        className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-[10px] font-bold flex flex-col items-center gap-1 transition cursor-pointer"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingKycRecord(k);
+                          setEditingKycForm({
+                            driver_name: k.driver_name || '',
+                            driver_phone: k.driver_phone || '',
+                            license_number: k.license_number || '',
+                            aadhar_number: k.aadhar_number || '',
+                            pan_number: k.pan_number || '',
+                            vehicle_reg: k.assigned_vehicle_reg || k.vehicle_reg || '',
+                            vehicle_model: k.vehicle_details?.make_model || k.vehicle_model || '',
+                            experience_years: k.experience_years ? String(k.experience_years) : '',
+                            address: k.address || '',
+                            father_name: k.father_name || k.vehicle_details?.father_name || '',
+                            dob: k.dob || k.vehicle_details?.dob || '',
+                            education: k.education || k.vehicle_details?.education || ''
+                          });
+                          setEditingKycDocs({});
+                          setEditingKycReplaceAll(false);
+                        }}
+                        className="px-2.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl text-[10px] font-bold flex items-center gap-1 transition cursor-pointer shrink-0"
+                        title="Edit KYC Details or Upload / Replace Real Photos & Documents"
                       >
-                        <Eye className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Legacy KYC: documents required</span>
-                      </button>}
+                        <Edit className="w-3.5 h-3.5 text-blue-700" />
+                        <span>Edit / Replace Docs</span>
+                      </button>
                     </div>
 
                     {/* GOVERNMENT REGISTRY STATUS BADGES */}
@@ -6366,6 +6415,249 @@ export const AdminPanel: React.FC = () => {
                 Reject KYC
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN EDIT DRIVER KYC & REPLACE REAL DOCUMENTS MODAL */}
+      {editingKycRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="font-black text-base text-[#071B49] flex items-center gap-2">
+                  <Edit className="w-4 h-4 text-blue-700" />
+                  <span>Edit Driver KYC & Upload Real Photos — {editingKycRecord.driver_name}</span>
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Update license/Aadhaar/vehicle numbers and upload this driver&apos;s own real photos &amp; documents
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingKycRecord(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSavingKycEdit(true);
+                try {
+                  const res = await fetch(`${ADMIN_API_BASE}/api/admin/kyc/${encodeURIComponent(editingKycRecord.id)}/upload-docs`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...adminAuthHeaders() },
+                    body: JSON.stringify({
+                      ...editingKycForm,
+                      replace_all_documents: editingKycReplaceAll,
+                      documents: editingKycDocs,
+                      ...(editingKycDocs.passport_photo ? { face_document: editingKycDocs.passport_photo } : {})
+                    })
+                  });
+                  const result = await res.json().catch(() => ({}));
+                  if (!res.ok) throw new Error(result.error || 'Failed to update driver KYC');
+                  await refreshData();
+                  setEditingKycRecord(null);
+                  alert(`✓ Updated real KYC details and documents for ${editingKycForm.driver_name || editingKycRecord.driver_name}.`);
+                } catch (err: any) {
+                  alert(err?.message || 'Could not save KYC changes.');
+                } finally {
+                  setSavingKycEdit(false);
+                }
+              }}
+              className="space-y-4"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Driver Full Name</label>
+                  <input
+                    type="text"
+                    value={editingKycForm.driver_name}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, driver_name: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Mobile Number</label>
+                  <input
+                    type="text"
+                    value={editingKycForm.driver_phone}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, driver_phone: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Driving Licence Number</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. KA0420180091823"
+                    value={editingKycForm.license_number}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, license_number: e.target.value.toUpperCase() }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Aadhaar / Govt ID Number</label>
+                  <input
+                    type="text"
+                    placeholder="12-digit Aadhaar"
+                    value={editingKycForm.aadhar_number}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, aadhar_number: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">PAN Number</label>
+                  <input
+                    type="text"
+                    placeholder="ABCDE1234F"
+                    value={editingKycForm.pan_number}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, pan_number: e.target.value.toUpperCase() }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Vehicle Registration #</label>
+                  <input
+                    type="text"
+                    placeholder="KA04AF2558"
+                    value={editingKycForm.vehicle_reg}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, vehicle_reg: e.target.value.toUpperCase() }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Vehicle Make / Model</label>
+                  <input
+                    type="text"
+                    value={editingKycForm.vehicle_model}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, vehicle_model: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Father Name</label>
+                  <input
+                    type="text"
+                    value={editingKycForm.father_name}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, father_name: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={editingKycForm.dob}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, dob: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Experience (Years)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editingKycForm.experience_years}
+                    onChange={e => setEditingKycForm(prev => ({ ...prev, experience_years: e.target.value }))}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-900 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingKycReplaceAll}
+                  onChange={e => setEditingKycReplaceAll(e.target.checked)}
+                />
+                <span>Clear previously copied/wrong documents before saving the newly uploaded files below</span>
+              </label>
+
+              <div className="space-y-2">
+                <div className="text-xs font-black text-[#071B49]">Upload / Replace Individual Driver &amp; Vehicle Photos / PDFs:</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  {[
+                    ['passport_photo', 'Driver Portrait Photo'],
+                    ['dl', 'Driving License (Front)'],
+                    ['dl_back', 'Driving License (Back)'],
+                    ['aadhaar', 'Aadhaar / Govt ID'],
+                    ['pan', 'PAN Card'],
+                    ['police_certificate', 'Police Verification'],
+                    ['medical_certificate', 'Medical Certificate'],
+                    ['rc', 'Vehicle RC Card'],
+                    ['insurance', 'Commercial Insurance'],
+                    ['permit', 'Commercial Permit'],
+                    ['fitness', 'Fitness Certificate (FC)'],
+                    ['road_tax', 'Road Tax Receipt'],
+                    ['emissions', 'PUC Emission'],
+                    ['vehicle_photo', 'Vehicle Yellow-Board Photo']
+                  ].map(([docKey, docLabel]) => {
+                    const pendingFile = editingKycDocs[docKey];
+                    return (
+                      <label
+                        key={docKey}
+                        className={`flex items-center justify-between p-2 rounded-xl border cursor-pointer transition ${pendingFile ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'}`}
+                      >
+                        <div className="min-w-0 pr-2">
+                          <div className="font-bold text-[11px] text-slate-800 truncate">{docLabel}</div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {pendingFile ? `✓ ${pendingFile.file_name}` : 'Click to upload file'}
+                          </div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${pendingFile ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white'}`}>
+                          {pendingFile ? 'Ready' : 'Choose'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          className="hidden"
+                          onChange={ev => {
+                            const f = ev.target.files?.[0];
+                            ev.target.value = '';
+                            if (!f) return;
+                            if (f.size > 8 * 1024 * 1024) {
+                              alert('File must be under 8 MB.');
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              if (typeof reader.result === 'string') {
+                                setEditingKycDocs(prev => ({
+                                  ...prev,
+                                  [docKey]: { file_name: f.name, data: reader.result as string }
+                                }));
+                              }
+                            };
+                            reader.readAsDataURL(f);
+                          }}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t">
+                <button
+                  type="button"
+                  onClick={() => setEditingKycRecord(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingKycEdit}
+                  className="flex-1 py-2.5 bg-[#071B49] hover:bg-blue-900 text-white rounded-xl font-black text-xs shadow-md cursor-pointer"
+                >
+                  {savingKycEdit ? 'Saving Real KYC & Photos...' : 'Save Real KYC Details & Replace Documents'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

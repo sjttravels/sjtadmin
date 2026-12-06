@@ -125,8 +125,10 @@ function normalizeKycRecord(row) {
     vehicle_details: vd,
     documents: docs,
     face_document: faceDoc,
-    live_face_photo_url: row.live_face_photo_url || faceDoc?.data || faceDoc?.data_url || docs.passport_photo?.data || null,
+    live_face_photo_url: row.live_face_photo_url || faceDoc?.data || faceDoc?.data_url || docs.passport_photo?.data || docs.passport_photo?.data_url || null,
     license_doc_url: row.license_doc_url || docs.dl?.data || docs.dl?.data_url || null,
+    has_face_photo: Boolean(row.has_face_photo || row.live_face_photo_url || faceDoc?.has_data || faceDoc?.data || faceDoc?.data_url || docs.passport_photo?.has_data || docs.passport_photo?.data || docs.passport_photo?.storage_key),
+    has_license_doc: Boolean(row.has_license_doc || row.license_doc_url || docs.dl?.has_data || docs.dl?.data || docs.dl?.data_url || docs.dl?.storage_key),
     duty_mode: row.duty_mode || vd.duty_mode || null,
     vehicle_model: row.vehicle_model || vd.vehicle_model || vd.make_model || '',
     seating_capacity: row.seating_capacity || vd.seating_capacity || vd.seats || ''
@@ -1783,6 +1785,8 @@ export default async function handler(req, res) {
     // 21. Driver Onboard: POST /api/driver/onboard OR /api/driver/onboard-public
     if ((pathname === '/api/driver/onboard' || pathname === '/api/driver/onboard-public') && method === 'POST') {
       const body = await parseBody(req);
+      const authHeader = String(req.headers?.authorization || '');
+      const tokenUser = verifyTokenPayload(authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '');
       const isValidUuid = (str) => Boolean(str && typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str));
       const kycId = isValidUuid(body.id) ? body.id : crypto.randomUUID();
       const driverName = body.driver_name || body.name || 'Registered Driver';
@@ -1790,91 +1794,93 @@ export default async function handler(req, res) {
       const phoneDigits = String(driverPhone || '').replace(/\D/g, '').slice(-10);
       const driverEmail = String(body.driver_email || body.email || (phoneDigits ? `driver.91${phoneDigits}@sjttravels.com` : '')).trim().toLowerCase();
 
+      const validTokenDriver = Boolean(
+        tokenUser?.role === 'DRIVER' &&
+        (!body.driver_id || String(body.driver_id) === String(tokenUser.id)) &&
+        (!phoneDigits || String(tokenUser.email || '').toLowerCase() === driverEmail || String(tokenUser.id) === String(body.driver_id || ''))
+      );
+
       let matchedUser = null;
       try {
         const uQ = await db.query(
-          `SELECT id FROM users WHERE role = 'DRIVER' AND (
+          `SELECT id, kyc_status FROM users WHERE role = 'DRIVER' AND (
              ($1 <> '' AND id::text = $1)
              OR ($2 <> '' AND LOWER(email) = $2)
              OR ($3 <> '' AND REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') LIKE '%' || $3)
            ) LIMIT 1`,
-          [isValidUuid(body.driver_id) ? String(body.driver_id) : '', driverEmail, phoneDigits]
+          [isValidUuid(body.driver_id) ? String(body.driver_id) : (validTokenDriver ? String(tokenUser.id) : ''), driverEmail, phoneDigits]
         );
         matchedUser = uQ.rows[0] || null;
       } catch {}
 
       const driverId = matchedUser?.id || (isValidUuid(body.driver_id) ? body.driver_id : crypto.randomUUID());
-      const vehicleReg = body.vehicle_reg || '';
+      const vehicleReg = body.vehicle_reg ? String(body.vehicle_reg).trim().toUpperCase() : '';
       const aadharNumber = body.aadhaar_number || body.aadhar_number || body.aadhaar || '';
       const vehiclePref = body.vehicle_preference || body.vehicle_type || 'Commercial Fleet';
       const dutyMode = body.duty_mode || body.onboarded_type || body.vehicle_details?.duty_mode || 'COMPANY_DUTY';
-      const docsObj = body.documents || {};
+      const docsObj = (body.documents && typeof body.documents === 'object') ? { ...body.documents } : {};
       const faceDocObj = body.face_document || docsObj.passport_photo || null;
-
-      const vehicleDetailsObj = {
-        ...(body.vehicle_details || {}),
-        reg: vehicleReg,
-        type: body.vehicle_type || 'Commercial Fleet',
-        make_model: body.vehicle_model || body.make_model || body.vehicle_details?.make_model || '',
-        vehicle_model: body.vehicle_model || body.make_model || body.vehicle_details?.vehicle_model || '',
-        year: body.year || body.vehicle_details?.year || '',
-        color: body.color || body.vehicle_details?.color || '',
-        seats: body.seating_capacity || body.seats || body.vehicle_details?.seats || '',
-        seating_capacity: body.seating_capacity || body.seats || body.vehicle_details?.seating_capacity || '',
-        vehicle_ownership: body.vehicle_ownership || body.vehicle_details?.vehicle_ownership || 'ATTACHED',
-        fuel_type: body.fuel_type || body.vehicle_details?.fuel_type || 'Diesel',
-        vendor_name: body.vendor_name || body.vehicle_vendor_name || '',
-        father_name: body.father_name || '',
-        dob: body.dob || '',
-        education: body.education || '',
-        inducted_date: body.inducted_date || '',
-        duties_per_day: body.duties_per_day || '',
-        companies_serving: body.companies_serving || '',
-        emergency_contact_name: body.emergency_contact_name || '',
-        emergency_contact_phone: body.emergency_contact_phone || '',
-        reference_1_name: body.reference_1_name || '',
-        reference_1_phone: body.reference_1_phone || '',
-        reference_2_name: body.reference_2_name || '',
-        reference_2_phone: body.reference_2_phone || '',
-        bgv_agency_name: body.bgv_agency_name || '',
-        accessories: body.accessories || null,
-        vehicle_condition: body.vehicle_condition || null,
-        inspected_by: body.inspected_by || '',
-        approved_by: body.approved_by || '',
-        duty_mode: dutyMode
-      };
-      const vehicleDetails = JSON.stringify(vehicleDetailsObj);
-      const documentsJson = JSON.stringify(docsObj);
-      const faceDocJson = faceDocObj ? JSON.stringify(faceDocObj) : null;
-      const liveFaceUrl = faceDocObj?.data || docsObj.passport_photo?.data || null;
-      const licenseDocUrl = docsObj.dl?.data || null;
+      if (faceDocObj && !docsObj.passport_photo) docsObj.passport_photo = faceDocObj;
 
       let savedRow = null;
+      let existingRow = null;
       try {
         const existing = await db.query(
-          `SELECT id FROM driver_kyc
+          `SELECT * FROM driver_kyc
            WHERE driver_id::text = $1
               OR ($2 <> '' AND LOWER(driver_email) = LOWER($2))
               OR ($3 <> '' AND REGEXP_REPLACE(COALESCE(driver_phone, ''), '\\D', '', 'g') LIKE '%' || $3)
            LIMIT 1`,
           [String(driverId), String(driverEmail), phoneDigits]
         );
-        if (existing.rows[0]) {
+        existingRow = existing.rows[0] || null;
+        const oldVd = (existingRow?.vehicle_details && typeof existingRow.vehicle_details === 'object') ? existingRow.vehicle_details : {};
+        const oldDocs = (existingRow?.documents && typeof existingRow.documents === 'object') ? existingRow.documents : {};
+        const mergedDocs = { ...oldDocs, ...docsObj };
+        const mergedFaceDoc = faceDocObj || mergedDocs.passport_photo || existingRow?.face_document || null;
+        const preserveApproved = Boolean(existingRow?.kyc_status === 'APPROVED' && (validTokenDriver || tokenUser?.role === 'ADMIN'));
+        const nextStatus = preserveApproved ? 'APPROVED' : 'PENDING';
+        const vehicleDetailsObj = {
+          ...oldVd,
+          ...(body.vehicle_details || {}),
+          ...(vehicleReg ? { reg: vehicleReg } : {}),
+          ...(body.vehicle_type ? { type: body.vehicle_type } : {}),
+          ...(body.vehicle_model || body.make_model || body.vehicle_details?.make_model ? { make_model: body.vehicle_model || body.make_model || body.vehicle_details?.make_model, vehicle_model: body.vehicle_model || body.make_model || body.vehicle_details?.vehicle_model } : {}),
+          ...(body.father_name ? { father_name: body.father_name } : {}),
+          ...(body.dob ? { dob: body.dob } : {}),
+          ...(body.education ? { education: body.education } : {}),
+          duty_mode: dutyMode || oldVd.duty_mode || 'COMPANY_DUTY'
+        };
+        const vehicleDetails = JSON.stringify(vehicleDetailsObj);
+        const documentsJson = JSON.stringify(mergedDocs);
+        const faceDocJson = mergedFaceDoc ? JSON.stringify(mergedFaceDoc) : null;
+        const liveFaceUrl = mergedFaceDoc?.data || mergedFaceDoc?.data_url || mergedDocs.passport_photo?.data || mergedDocs.passport_photo?.data_url || existingRow?.live_face_photo_url || null;
+        const licenseDocUrl = mergedDocs.dl?.data || mergedDocs.dl?.data_url || existingRow?.license_doc_url || null;
+
+        if (existingRow) {
           const upd = await db.query(`
             UPDATE driver_kyc SET
-              driver_id = $1, driver_name = $2, driver_phone = $3, driver_email = $4, license_number = $5,
-              aadhar_number = $6, pan_number = $7, experience_years = $8, address = $9,
-              vehicle_reg = $10, vehicle_type = $11,
+              driver_id = $1,
+              driver_name = COALESCE(NULLIF($2, ''), driver_name),
+              driver_phone = COALESCE(NULLIF($3, ''), driver_phone),
+              driver_email = COALESCE(NULLIF($4, ''), driver_email),
+              license_number = COALESCE(NULLIF($5, ''), license_number),
+              aadhar_number = COALESCE(NULLIF($6, ''), aadhar_number),
+              pan_number = COALESCE(NULLIF($7, ''), pan_number),
+              experience_years = COALESCE(NULLIF($8, 0), experience_years),
+              address = COALESCE(NULLIF($9, ''), address),
+              vehicle_reg = COALESCE(NULLIF($10, ''), vehicle_reg),
+              vehicle_type = COALESCE(NULLIF($11, ''), vehicle_type),
               documents = $12::jsonb, vehicle_details = $13::jsonb,
               face_document = $14::jsonb, live_face_photo_url = COALESCE($15, live_face_photo_url),
               license_doc_url = COALESCE($16, license_doc_url),
-              kyc_status = 'PENDING', submitted_at = NOW()
-            WHERE id = $17 RETURNING *
+              kyc_status = $17, submitted_at = NOW()
+            WHERE id = $18 RETURNING *
           `, [
             driverId, driverName, driverPhone, driverEmail, body.license_number || '',
             aadharNumber, body.pan_number || '', Number(body.experience_years) || 0, body.address || '',
-            vehicleReg, body.vehicle_type || 'Commercial Fleet',
-            documentsJson, vehicleDetails, faceDocJson, liveFaceUrl, licenseDocUrl, existing.rows[0].id
+            vehicleReg, body.vehicle_type || '',
+            documentsJson, vehicleDetails, faceDocJson, liveFaceUrl, licenseDocUrl, nextStatus, existingRow.id
           ]);
           savedRow = upd.rows[0];
         } else {
@@ -1899,14 +1905,16 @@ export default async function handler(req, res) {
         await db.query(
           `UPDATE users SET kyc_status = $1, assigned_vehicle = COALESCE(NULLIF($2, ''), assigned_vehicle), duty_mode = $3
            WHERE id::text = $4 OR LOWER(email) = LOWER($5) OR ($6 <> '' AND REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') LIKE '%' || $6)`,
-          ['PENDING', vehicleReg, dutyMode, String(driverId), String(driverEmail), phoneDigits]
+          [savedRow?.kyc_status || 'PENDING', vehicleReg, dutyMode, String(driverId), String(driverEmail), phoneDigits]
         );
       } catch (err) {
         console.warn('driver_kyc table insert warning:', err.message);
       }
       return res.status(200).json({
         success: true,
-        message: 'Driver induction dossier submitted successfully for admin review.',
+        message: savedRow?.kyc_status === 'APPROVED'
+          ? 'Driver profile & documents updated and synced.'
+          : 'Driver induction dossier submitted successfully for admin review.',
         kyc: normalizeKycRecord(savedRow || {
           id: kycId,
           driver_id: driverId,
@@ -1915,7 +1923,6 @@ export default async function handler(req, res) {
           driver_email: driverEmail,
           vehicle_reg: vehicleReg,
           vehicle_type: body.vehicle_type || 'Commercial Fleet',
-          vehicle_details: vehicleDetailsObj,
           documents: docsObj,
           face_document: faceDocObj,
           duty_mode: dutyMode,
@@ -1935,13 +1942,15 @@ export default async function handler(req, res) {
             SELECT id, driver_id, driver_name, driver_phone, driver_email, license_number, badge_number, aadhar_number, pan_number,
                    vehicle_preference, experience_years, address, vehicle_reg, vehicle_type, vehicle_details, face_verified, govt_verified,
                    rto_dl_status, uidai_aadhar_status, police_clearance_status, kyc_status, rejection_reason, assigned_vehicle_reg,
-                   reviewed_by, submitted_at, verified_at, live_face_photo_url, license_doc_url,
+                   reviewed_by, submitted_at, verified_at,
+                   (COALESCE(live_face_photo_url, '') <> '') AS has_face_photo,
+                   (COALESCE(license_doc_url, '') <> '') AS has_license_doc,
                    CASE WHEN jsonb_typeof(documents) = 'object' AND documents <> '{}'::jsonb THEN (
                      SELECT jsonb_object_agg(k, jsonb_build_object('file_name', v->>'file_name', 'status', v->>'status', 'expires_at', v->>'expires_at', 'storage_key', v->>'storage_key', 'has_data', (v ? 'data' OR v ? 'data_url' OR v ? 'storage_key')))
                      FROM jsonb_each(documents) AS t(k, v)
                    ) ELSE '{}'::jsonb END AS documents,
                    CASE WHEN face_document IS NOT NULL AND jsonb_typeof(face_document) = 'object' THEN
-                     jsonb_build_object('file_name', face_document->>'file_name', 'status', face_document->>'status', 'storage_key', face_document->>'storage_key', 'has_data', true)
+                     jsonb_build_object('file_name', face_document->>'file_name', 'status', face_document->>'status', 'storage_key', face_document->>'storage_key', 'has_data', (face_document ? 'data' OR face_document ? 'data_url' OR face_document ? 'storage_key'))
                    ELSE NULL END AS face_document
             FROM driver_kyc ORDER BY submitted_at DESC LIMIT 100
           `);
@@ -2044,19 +2053,112 @@ export default async function handler(req, res) {
     if (pathname.startsWith('/api/admin/kyc/') && pathname.includes('/document/') && method === 'GET') {
       const rest = pathname.replace('/api/admin/kyc/', '');
       const [kycId, , docKey] = rest.split('/');
+      const qs = new URLSearchParams(search || '');
+      const isRaw = qs.get('raw') === '1' || qs.get('raw') === 'true';
       try {
         const q = await db.query('SELECT documents, face_document, live_face_photo_url, license_doc_url FROM driver_kyc WHERE id::text = $1 OR driver_id::text = $1 LIMIT 1', [kycId]);
         const rec = q.rows[0];
         if (!rec) return res.status(404).json({ error: 'KYC not found.' });
+        let url = null;
+        let fileName = `${docKey}.jpg`;
         if (docKey === 'face' || docKey === 'passport_photo') {
-          const item = rec.face_document?.data ? rec.face_document : (rec.documents?.passport_photo || rec.face_document);
-          const url = item?.data || item?.data_url || rec.live_face_photo_url || null;
-          return res.status(200).json({ data: url, file_name: item?.file_name || 'passport_photo.jpg' });
+          const item = rec.face_document?.data || rec.face_document?.data_url ? rec.face_document : (rec.documents?.passport_photo || rec.face_document);
+          url = item?.data || item?.data_url || rec.live_face_photo_url || null;
+          fileName = item?.file_name || 'passport_photo.jpg';
+        } else {
+          const item = rec.documents?.[docKey];
+          url = item?.data || item?.data_url || (docKey === 'dl' ? rec.license_doc_url : null) || null;
+          fileName = item?.file_name || `${docKey}.jpg`;
         }
-        const item = rec.documents?.[docKey];
-        const url = item?.data || item?.data_url || (docKey === 'dl' ? rec.license_doc_url : null) || null;
         if (!url) return res.status(404).json({ error: 'Document not attached.' });
-        return res.status(200).json({ data: url, file_name: item?.file_name || `${docKey}.jpg` });
+        if (isRaw && String(url).startsWith('data:')) {
+          const match = String(url).match(/^data:([^;]+);base64,(.+)$/s);
+          if (match) {
+            res.setHeader('Content-Type', match[1]);
+            res.setHeader('Cache-Control', 'private, max-age=120');
+            res.statusCode = 200;
+            res.end(Buffer.from(match[2], 'base64'));
+            return;
+          }
+        }
+        return res.status(200).json({ data: url, file_name: fileName });
+      } catch (err) {
+        return res.status(500).json({ error: err.message });
+      }
+    }
+
+    if (pathname.startsWith('/api/admin/kyc/') && pathname.endsWith('/upload-docs') && method === 'POST') {
+      const kycId = pathname.replace('/api/admin/kyc/', '').replace('/upload-docs', '');
+      const payload = await parseBody(req);
+      try {
+        const existingRes = await db.query('SELECT * FROM driver_kyc WHERE id::text = $1 OR driver_id::text = $1 LIMIT 1', [kycId]);
+        const existing = existingRes.rows[0];
+        if (!existing) return res.status(404).json({ error: 'Driver KYC record not found.' });
+
+        const baseDocs = payload.replace_all_documents ? {} : ((existing.documents && typeof existing.documents === 'object') ? { ...existing.documents } : {});
+        const incomingDocs = (payload.documents && typeof payload.documents === 'object') ? payload.documents : {};
+        const nextDocs = { ...baseDocs };
+        for (const [k, v] of Object.entries(incomingDocs)) {
+          if (v && typeof v === 'object') {
+            nextDocs[k] = {
+              ...v,
+              file_name: v.file_name || v.name || `${k}.jpg`,
+              status: existing.kyc_status === 'APPROVED' ? 'APPROVED' : (v.status || 'PENDING')
+            };
+          }
+        }
+        let nextFace = payload.replace_all_documents ? null : (existing.face_document || null);
+        if (payload.face_document && typeof payload.face_document === 'object') {
+          nextFace = { ...payload.face_document, status: existing.kyc_status === 'APPROVED' ? 'APPROVED' : (payload.face_document.status || 'PENDING') };
+          if (!nextDocs.passport_photo) nextDocs.passport_photo = nextFace;
+        } else if (incomingDocs.passport_photo) {
+          nextFace = nextDocs.passport_photo;
+        }
+
+        const nextLiveFaceUrl = nextFace?.data || nextFace?.data_url || nextDocs.passport_photo?.data || nextDocs.passport_photo?.data_url || (payload.replace_all_documents ? null : existing.live_face_photo_url);
+        const nextLicenseUrl = nextDocs.dl?.data || nextDocs.dl?.data_url || (payload.replace_all_documents ? null : existing.license_doc_url);
+        const nextVehicleDetails = {
+          ...(existing.vehicle_details && typeof existing.vehicle_details === 'object' ? existing.vehicle_details : {}),
+          ...(payload.vehicle_details && typeof payload.vehicle_details === 'object' ? payload.vehicle_details : {}),
+          ...(payload.father_name !== undefined ? { father_name: payload.father_name } : {}),
+          ...(payload.dob !== undefined ? { dob: payload.dob } : {}),
+          ...(payload.education !== undefined ? { education: payload.education } : {}),
+          ...(payload.vehicle_model !== undefined ? { vehicle_model: payload.vehicle_model, make_model: payload.vehicle_model } : {}),
+          ...(payload.vehicle_reg !== undefined ? { reg: payload.vehicle_reg } : {})
+        };
+
+        const nextName = payload.driver_name !== undefined && String(payload.driver_name).trim() ? String(payload.driver_name).trim() : existing.driver_name;
+        const nextPhone = payload.driver_phone !== undefined && String(payload.driver_phone).trim() ? String(payload.driver_phone).trim() : existing.driver_phone;
+        const nextLic = payload.license_number !== undefined ? String(payload.license_number).trim() : existing.license_number;
+        const nextAadhaar = payload.aadhar_number !== undefined ? String(payload.aadhar_number).trim() : (payload.aadhaar_number !== undefined ? String(payload.aadhaar_number).trim() : existing.aadhar_number);
+        const nextPan = payload.pan_number !== undefined ? String(payload.pan_number).trim() : existing.pan_number;
+        const nextVehReg = payload.vehicle_reg !== undefined && String(payload.vehicle_reg).trim() ? String(payload.vehicle_reg).trim().toUpperCase() : existing.vehicle_reg;
+        const nextExp = payload.experience_years !== undefined && payload.experience_years !== '' ? Number(payload.experience_years) : existing.experience_years;
+        const nextAddress = payload.address !== undefined ? String(payload.address).trim() : existing.address;
+
+        const upd = await db.query(`
+          UPDATE driver_kyc SET
+            driver_name = $1, driver_phone = $2, license_number = $3, aadhar_number = $4, pan_number = $5,
+            vehicle_reg = $6, assigned_vehicle_reg = CASE WHEN kyc_status = 'APPROVED' THEN COALESCE(NULLIF($6, ''), assigned_vehicle_reg) ELSE assigned_vehicle_reg END,
+            experience_years = $7, address = $8, vehicle_details = $9::jsonb,
+            documents = $10::jsonb, face_document = $11::jsonb, live_face_photo_url = $12, license_doc_url = $13,
+            submitted_at = NOW()
+          WHERE id = $14
+          RETURNING *
+        `, [
+          nextName, nextPhone, nextLic, nextAadhaar, nextPan, nextVehReg,
+          Number.isFinite(nextExp) ? nextExp : (existing.experience_years || 0), nextAddress,
+          JSON.stringify(nextVehicleDetails), JSON.stringify(nextDocs),
+          nextFace ? JSON.stringify(nextFace) : null, nextLiveFaceUrl, nextLicenseUrl, existing.id
+        ]);
+
+        if (existing.driver_id) {
+          await db.query(
+            `UPDATE users SET name = COALESCE(NULLIF($1, ''), name), phone = COALESCE(NULLIF($2, ''), phone), assigned_vehicle = COALESCE(NULLIF($3, ''), assigned_vehicle) WHERE id::text = $4`,
+            [nextName, nextPhone, nextVehReg, String(existing.driver_id)]
+          ).catch(() => {});
+        }
+        return res.status(200).json({ success: true, kyc: normalizeKycRecord(upd.rows[0]) });
       } catch (err) {
         return res.status(500).json({ error: err.message });
       }

@@ -263,6 +263,8 @@ export interface DriverKycApplication {
   emission_doc_url?: string;
   vehicle_photo_url?: string;
   live_face_photo_url?: string;
+  has_face_photo?: boolean;
+  has_license_doc?: boolean;
   face_match_score?: number;
   face_verified?: boolean;
   govt_verified?: boolean;
