@@ -528,6 +528,7 @@ interface AppContextType {
   submitDriverKyc: (formData: Partial<DriverKycApplication>) => Promise<DriverKycApplication>;
   reviewDriverKyc: (kycId: string, action: 'APPROVE' | 'REJECT', vehicleReg?: string, reason?: string, credentials?: { login_id?: string; password?: string }) => Promise<any>;
   reviewDriverDocument: (kycId: string, key: string, action: 'APPROVE' | 'REJECT', reason?: string) => Promise<void>;
+  deleteDriverKyc: (kycId: string) => Promise<void>;
   getPrivateDriverDocument: (storageKey: string) => Promise<string>;
 
   currentDriverId: string;
@@ -893,8 +894,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? fetch(`${API_BASE}/api/stats`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/invoices`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        canAccess('drivers')
-          ? fetch(`${API_BASE}/api/admin/kyc-requests`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('drivers')
           ? fetch(`${API_BASE}/api/admin/kyc-requests?lite=1`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
         shouldFetchFull && hasSession && canAccess('drivers')
@@ -1062,7 +1061,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [refreshData]);
 
   useEffect(() => {
-    const syncTimer = window.setInterval(() => refreshData(true), 4000);
+    const syncTimer = window.setInterval(() => refreshData(true), 10000);
     return () => window.clearInterval(syncTimer);
   }, [refreshData]);
 
@@ -1572,6 +1571,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       console.warn('Background sync delete driver failed:', err);
     }
+  };
+
+  const deleteDriverKyc = async (kycId: string): Promise<void> => {
+    const res = await fetch(`${API_BASE}/api/admin/kyc/${encodeURIComponent(kycId)}`, {
+      method: 'DELETE',
+      headers: sessionHeaders()
+    });
+    if (!res.ok) {
+      let msg = 'Could not delete KYC record on server.';
+      try { const errJson = await res.json(); msg = errJson.error || msg; } catch { }
+      throw new Error(msg);
+    }
+    setKycRequests(prev => {
+      const updated = prev.filter(k => String(k.id) !== String(kycId));
+      try { localStorage.setItem('sjt_driver_kyc_requests', JSON.stringify(updated)); } catch { }
+      return updated;
+    });
   };
 
   const updateBooking = async (id: string, updates: Partial<Booking>): Promise<void> => {
@@ -2269,6 +2285,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           submitDriverKyc,
           reviewDriverKyc,
           reviewDriverDocument,
+          deleteDriverKyc,
           getPrivateDriverDocument,
           verifyFaceBiometrics,
           currentDriverId,

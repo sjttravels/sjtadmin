@@ -2050,6 +2050,17 @@ export default async function handler(req, res) {
       });
     }
 
+    if (pathname.startsWith('/api/admin/kyc/') && method === 'DELETE') {
+      const kycId = decodeURIComponent(pathname.replace('/api/admin/kyc/', '').split('/')[0]);
+      try {
+        const del = await db.query('DELETE FROM driver_kyc WHERE id::text = $1 OR driver_id::text = $1 RETURNING id, driver_name', [kycId]);
+        if (!del.rows[0]) return res.status(404).json({ error: 'KYC application not found.' });
+        return res.status(200).json({ success: true, deleted: del.rows[0] });
+      } catch (err) {
+        return res.status(500).json({ error: err.message || 'Failed to delete KYC application.' });
+      }
+    }
+
     if (pathname.startsWith('/api/admin/kyc/') && pathname.includes('/document/') && method === 'GET') {
       const rest = pathname.replace('/api/admin/kyc/', '');
       const [kycId, , docKey] = rest.split('/');

@@ -116,6 +116,7 @@ export const AdminPanel: React.FC = () => {
     kycRequests,
     reviewDriverKyc,
     reviewDriverDocument,
+    deleteDriverKyc,
     getPrivateDriverDocument,
     currentUser,
     login,
@@ -250,6 +251,11 @@ export const AdminPanel: React.FC = () => {
   const [dutyFilterCompany, setDutyFilterCompany] = useState('ALL');
   const [reportDriverId, setReportDriverId] = useState('');
   const [showAllMonthDates, setShowAllMonthDates] = useState(true);
+
+  // 4b. Fleet Chauffeurs & KYC Filters
+  const [driverFilterMode, setDriverFilterMode] = useState<'ALL' | 'ONLINE' | 'OFFLINE'>('ALL');
+  const [driverSearch, setDriverSearch] = useState('');
+  const [kycShowAllRecords, setKycShowAllRecords] = useState(false);
 
   // 5. Duty Edit Modal
   const [editingDuty, setEditingDuty] = useState<any | null>(null);
@@ -1178,6 +1184,16 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  const handleDeleteDriverKyc = async (kycId: string, name: string) => {
+    if (confirm(`Permanently remove KYC application for "${name}"?`)) {
+      try {
+        await deleteDriverKyc(kycId);
+      } catch (err: any) {
+        alert(`Error removing KYC record: ${err.message}`);
+      }
+    }
+  };
+
   // --- DUTY HANDLERS ---
   const handleSaveDuty = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1675,7 +1691,7 @@ export const AdminPanel: React.FC = () => {
             { id: 'COMPANY_DUTY', label: `Driver Duties (${dutyLogs.length})`, icon: <Building2 className="w-4 h-4" /> },
             { id: 'ATTENDANCE_PAYROLL', label: 'Driver Attendance & Salary', icon: <Clock className="w-4 h-4" /> },
             { id: 'FLEET_CALENDAR', label: `Fleet Matrix (${vehicles.length})`, icon: <Calendar className="w-4 h-4" /> },
-            { id: 'DRIVERS', label: `Drivers (${drivers.length})`, icon: <Users className="w-4 h-4" /> },
+            { id: 'DRIVERS', label: `Drivers (${drivers.filter(d => d.isOnline).length} Online / ${drivers.length})`, icon: <Users className="w-4 h-4" /> },
             {
               id: 'KYC_VERIFICATION',
               label: `Driver KYC (${kycRequests.length})`,
@@ -3596,95 +3612,284 @@ export const AdminPanel: React.FC = () => {
         {/* ======================================================== */}
         {/* TAB 7: DRIVERS DIRECTORY */}
         {/* ======================================================== */}
-        {activeTab === 'DRIVERS' && (
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="font-extrabold text-base text-[#071B49]">Fleet Chauffeurs Directory</h3>
-                <p className="text-xs text-slate-500">Registered drivers, vehicles, and active KYC compliance</p>
-              </div>
+        {activeTab === 'DRIVERS' && (() => {
+          const query = driverSearch.trim().toLowerCase();
+          const matchedDrivers = drivers.filter(d => {
+            if (!query) return true;
+            return (
+              String(d.name || '').toLowerCase().includes(query) ||
+              String(d.phone || '').toLowerCase().includes(query) ||
+              String(d.email || '').toLowerCase().includes(query) ||
+              String(d.assignedVehicleReg || '').toLowerCase().includes(query) ||
+              String(d.serviceArea || '').toLowerCase().includes(query)
+            );
+          });
+          const onlineDrivers = matchedDrivers.filter(d => Boolean(d.isOnline));
+          const offlineDrivers = matchedDrivers.filter(d => !d.isOnline);
+          const allOnlineCount = drivers.filter(d => Boolean(d.isOnline)).length;
+          const allOfflineCount = drivers.length - allOnlineCount;
 
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => {
-                    const headers = ['Driver Name', 'Phone', 'Email', 'Assigned Vehicle', 'Status', 'Availability', 'Service Areas'];
-                    const rows = drivers.map(d => [
-                      d.name || '',
-                      d.phone || '',
-                      d.email || '',
-                      d.assignedVehicleReg || 'Not Allocated',
-                      d.status || 'ACTIVE',
-                      d.isOnline ? 'Online' : 'Offline',
-                      d.serviceArea || 'All Areas'
-                    ]);
-                    exportToExcel('SJT_Chauffeurs_Drivers_List', headers, rows);
-                  }}
-                  className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-emerald-300 transition shadow-xs cursor-pointer"
-                  title="Export Drivers List to Excel"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Excel (CSV)</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    const headers = ['Driver Name', 'Phone', 'Assigned Vehicle', 'Status', 'Availability'];
-                    const rows = drivers.map(d => [
-                      d.name || '',
-                      d.phone || '',
-                      d.assignedVehicleReg || 'Not Allocated',
-                      d.status || 'ACTIVE',
-                      d.isOnline ? 'Online' : 'Offline'
-                    ]);
-                    printSectionTable('Fleet Chauffeurs Directory', `Total Registered Drivers: ${drivers.length}`, headers, rows);
-                  }}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-300 transition shadow-xs cursor-pointer"
-                  title="Download / Print PDF"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>PDF / Print</span>
-                </button>
-              </div>
-            </div>
-            {drivers.length === 0 ? (
-              <div className="p-10 text-center text-slate-400 border border-dashed rounded-2xl space-y-1">
-                <Users className="w-8 h-8 mx-auto text-slate-300 mb-1" />
-                <p className="font-bold text-xs text-slate-700">No driver partners registered yet.</p>
-                <p className="text-[11px] text-slate-500">Drivers self-register their own login ID & password in the Driver App.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {drivers.map(d => (
-                  <div key={d._id || d.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
-                    <div>
-                      <div className="font-bold text-sm text-[#071B49]">{d.name}</div>
-                      <div className="text-xs text-slate-500 font-mono">{d.phone} • {d.email}</div>
-                      <div className="text-xs text-[#ED1735] font-bold mt-1">Assigned Vehicle: {d.assignedVehicleReg || 'Not Allocated'}</div>
-                      <div className="mt-1 text-[11px] font-semibold text-slate-600">Ride availability: <span className={d.isOnline ? 'text-emerald-700' : 'text-slate-500'}>{d.isOnline ? 'Online' : 'Offline'}</span>{d.serviceArea ? ` · Areas: ${d.serviceArea}` : ' · No service area set'}</div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                        {d.status || 'ACTIVE'}
-                      </span>
-                      <button
-                        onClick={() => handleDeleteDriver(d.id || d._id || '', d.name)}
-                        className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg cursor-pointer"
-                        title="Delete Driver Partner"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+          const renderDriverCard = (d: any) => {
+            const isOnline = Boolean(d.isOnline);
+            const dutyModeLabel = String(d.driverMode || 'OFF_DUTY').replace(/_/g, ' ');
+            const kycBadge = String(d.kycStatus || 'APPROVED').toUpperCase();
+            return (
+              <div
+                key={d._id || d.id}
+                className={`p-4 rounded-2xl border flex items-start justify-between gap-3 transition shadow-xs ${
+                  isOnline
+                    ? 'bg-emerald-50/40 border-emerald-200 hover:border-emerald-300'
+                    : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                        isOnline
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-slate-200 text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-slate-500'}`} />
+                      {isOnline ? 'ONLINE' : 'OFFLINE'}
+                    </span>
+                    <span className="font-black text-sm text-[#071B49] truncate">
+                      {d.name || 'Unnamed Driver'}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-bold">
+                      {dutyModeLabel}
+                    </span>
                   </div>
-                ))}
+
+                  <div className="text-xs text-slate-600 font-mono truncate">
+                    {d.phone || 'No phone'} • {d.email || 'No email'}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-[#ED1735] font-bold">
+                      Vehicle: <span className="font-mono">{d.assignedVehicleReg || 'Not Allocated'}</span>
+                    </span>
+                    <span className="text-slate-300">|</span>
+                    <span className="text-[11px] font-semibold text-slate-600">
+                      Areas: {d.serviceArea || 'All Bengaluru Zones'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col items-end gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-black border ${
+                        kycBadge === 'APPROVED'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                          : kycBadge === 'REJECTED'
+                            ? 'bg-red-100 text-red-800 border-red-200'
+                            : 'bg-amber-100 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      KYC: {kycBadge}
+                    </span>
+                    <button
+                      onClick={() => handleDeleteDriver(d.id || d._id || '', d.name)}
+                      className="p-1.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-lg cursor-pointer"
+                      title="Delete Driver Partner"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    {d.status || 'AVAILABLE'}
+                  </span>
+                </div>
               </div>
-            )}
-          </div>
-        )}
+            );
+          };
+
+          return (
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-extrabold text-base text-[#071B49]">Fleet Chauffeurs Directory</h3>
+                  <p className="text-xs text-slate-500">
+                    Live online & offline driver status, assigned vehicles, service zones, and KYC readiness
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={driverSearch}
+                      onChange={e => setDriverSearch(e.target.value)}
+                      placeholder="Search driver, phone, vehicle..."
+                      className="pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-xl bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setDriverFilterMode('ALL')}
+                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                        driverFilterMode === 'ALL' ? 'bg-[#071B49] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      All ({drivers.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDriverFilterMode('ONLINE')}
+                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition flex items-center gap-1.5 ${
+                        driverFilterMode === 'ONLINE' ? 'bg-emerald-600 text-white shadow-xs' : 'text-emerald-800 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                      <span>Online ({allOnlineCount})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDriverFilterMode('OFFLINE')}
+                      className={`px-3 py-1.5 rounded-lg cursor-pointer transition flex items-center gap-1.5 ${
+                        driverFilterMode === 'OFFLINE' ? 'bg-slate-700 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-200/70'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-slate-400" />
+                      <span>Offline ({allOfflineCount})</span>
+                    </button>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      const headers = ['Driver Name', 'Phone', 'Email', 'Assigned Vehicle', 'Availability', 'Duty Mode', 'KYC Status', 'Service Areas'];
+                      const rows = matchedDrivers.map(d => [
+                        d.name || '',
+                        d.phone || '',
+                        d.email || '',
+                        d.assignedVehicleReg || 'Not Allocated',
+                        d.isOnline ? 'Online' : 'Offline',
+                        d.driverMode || 'OFF_DUTY',
+                        d.kycStatus || 'NOT_SUBMITTED',
+                        d.serviceArea || 'All Areas'
+                      ]);
+                      exportToExcel('SJT_Chauffeurs_Drivers_List', headers, rows);
+                    }}
+                    className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-emerald-300 transition shadow-xs cursor-pointer"
+                    title="Export Drivers List to Excel"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Excel (CSV)</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      const headers = ['Driver Name', 'Phone', 'Assigned Vehicle', 'Availability', 'Duty Mode', 'KYC Status'];
+                      const rows = matchedDrivers.map(d => [
+                        d.name || '',
+                        d.phone || '',
+                        d.assignedVehicleReg || 'Not Allocated',
+                        d.isOnline ? 'Online' : 'Offline',
+                        d.driverMode || 'OFF_DUTY',
+                        d.kycStatus || 'NOT_SUBMITTED'
+                      ]);
+                      printSectionTable('Fleet Chauffeurs Directory', `Online: ${onlineDrivers.length} | Offline: ${offlineDrivers.length}`, headers, rows);
+                    }}
+                    className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-300 transition shadow-xs cursor-pointer"
+                    title="Download / Print PDF"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>PDF / Print</span>
+                  </button>
+                </div>
+              </div>
+
+              {matchedDrivers.length === 0 ? (
+                <div className="p-10 text-center text-slate-400 border border-dashed rounded-2xl space-y-1">
+                  <Users className="w-8 h-8 mx-auto text-slate-300 mb-1" />
+                  <p className="font-bold text-xs text-slate-700">
+                    {drivers.length === 0 ? 'No driver partners registered yet.' : 'No drivers match this filter.'}
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    {drivers.length === 0
+                      ? 'Drivers self-register their own login ID & password in the Driver App.'
+                      : 'Try switching between Online / Offline or clearing the search box.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {(driverFilterMode === 'ALL' || driverFilterMode === 'ONLINE') && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between border-b border-emerald-100 pb-1.5">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-emerald-800">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                          <span>Online Drivers ({onlineDrivers.length})</span>
+                        </div>
+                        <span className="text-[11px] text-emerald-700 font-semibold">Active & ready for dispatch</span>
+                      </div>
+                      {onlineDrivers.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                          No drivers currently online.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          {onlineDrivers.map(renderDriverCard)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(driverFilterMode === 'ALL' || driverFilterMode === 'OFFLINE') && (
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                        <div className="flex items-center gap-2 text-xs font-black uppercase tracking-wider text-slate-700">
+                          <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+                          <span>Offline Drivers ({offlineDrivers.length})</span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 font-semibold">Currently off duty</span>
+                      </div>
+                      {offlineDrivers.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
+                          All drivers are currently online.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          {offlineDrivers.map(renderDriverCard)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* ======================================================== */}
         {/* TAB 8: DRIVER KYC & GOVERNMENT DOCUMENT ONBOARDING */}
         {/* ======================================================== */}
-        {activeTab === 'KYC_VERIFICATION' && (
+        {activeTab === 'KYC_VERIFICATION' && (() => {
+          const hasAnyRealUpload = (k: any) => {
+            const docs = k?.documents && typeof k.documents === 'object' ? Object.values(k.documents) : [];
+            const docsHasFile = docs.some((d: any) => Boolean(d?.data || d?.data_url || d?.url || d?.storage_key || d?.has_data));
+            return Boolean(
+              docsHasFile ||
+              k?.has_face_photo ||
+              k?.has_license_doc ||
+              k?.live_face_photo_url ||
+              k?.license_doc_url ||
+              k?.face_document?.has_data ||
+              k?.face_document?.data ||
+              k?.face_document?.data_url
+            );
+          };
+          const cleanKycRequests = kycRequests.filter(k => {
+            const isDummyTest = /^Chauffeur Test\b/i.test(String(k.driver_name || '').trim());
+            if (isDummyTest && !kycShowAllRecords) return false;
+            return kycShowAllRecords || hasAnyRealUpload(k) || k.kyc_status === 'PENDING' || Boolean(k.driver_name);
+          });
+
+          return (
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -3693,21 +3898,30 @@ export const AdminPanel: React.FC = () => {
                   <span>Driver Document Review</span>
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Review submitted driver and vehicle documents. Government registry and automated face checks are not connected.
+                  Real driver onboarding applications & uploaded documents only (empty placeholder slots are hidden).
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-bold bg-amber-50 text-amber-800 px-3 py-1.5 rounded-xl border border-amber-200">
                   {pendingKycList.length} Pending Audit
                 </span>
                 <span className="text-xs font-bold bg-emerald-50 text-emerald-800 px-3 py-1.5 rounded-xl border border-emerald-200">
-                  {kycRequests.filter(k => k.kyc_status === 'APPROVED').length} Active Verified Chauffeurs
+                  {cleanKycRequests.filter(k => k.kyc_status === 'APPROVED').length} Active Verified Chauffeurs
                 </span>
+                {kycRequests.some(k => /^Chauffeur Test\b/i.test(String(k.driver_name || '').trim())) && (
+                  <button
+                    type="button"
+                    onClick={() => setKycShowAllRecords(v => !v)}
+                    className="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    {kycShowAllRecords ? 'Hide Test Entries' : 'Show All Entries'}
+                  </button>
+                )}
 
                 <button
                   onClick={() => {
                     const headers = ['Driver Name', 'Phone', 'Email', 'License Number', 'Badge Number', 'Aadhaar', 'Vehicle Preference', 'Experience (Years)', 'KYC Status'];
-                    const rows = kycRequests.map(k => [
+                    const rows = cleanKycRequests.map(k => [
                       k.driver_name || '',
                       k.driver_phone || '',
                       k.driver_email || '',
@@ -3730,7 +3944,7 @@ export const AdminPanel: React.FC = () => {
                 <button
                   onClick={() => {
                     const headers = ['Driver Name', 'Phone', 'License', 'Vehicle Pref', 'Exp (Yrs)', 'KYC Status'];
-                    const rows = kycRequests.map(k => [
+                    const rows = cleanKycRequests.map(k => [
                       k.driver_name || '',
                       k.driver_phone || '',
                       k.license_number || '',
@@ -3738,7 +3952,7 @@ export const AdminPanel: React.FC = () => {
                       k.experience_years || 0,
                       k.kyc_status || 'PENDING'
                     ]);
-                    printSectionTable('Driver Document Review & KYC Audit', `Total Applications: ${kycRequests.length}`, headers, rows);
+                    printSectionTable('Driver Document Review & KYC Audit', `Total Applications: ${cleanKycRequests.length}`, headers, rows);
                   }}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 border border-slate-300 transition shadow-xs cursor-pointer"
                   title="Download / Print PDF"
@@ -3749,7 +3963,7 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
 
-            {kycRequests.length === 0 ? (
+            {cleanKycRequests.length === 0 ? (
               <div className="p-10 text-center text-slate-400 border border-dashed rounded-2xl space-y-1">
                 <FileCheck className="w-8 h-8 mx-auto text-slate-300 mb-1" />
                 <p className="font-bold text-xs text-slate-700">No driver KYC applications submitted yet.</p>
@@ -3757,7 +3971,7 @@ export const AdminPanel: React.FC = () => {
               </div>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {kycRequests.map(k => (
+                {cleanKycRequests.map(k => (
                   <div key={k.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 shadow-sm hover:shadow-md transition">
                     <div className="flex items-start justify-between">
                       <div>
@@ -3780,12 +3994,22 @@ export const AdminPanel: React.FC = () => {
                           <span>Inducted: <strong>{k.inducted_date || k.vehicle_details?.inducted_date || (k.submitted_at ? String(k.submitted_at).slice(0, 10) : '—')}</strong></span>
                         </div>
                       </div>
-                      <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold ${k.kyc_status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
-                        k.kyc_status === 'REJECTED' ? 'bg-red-100 text-red-800 border border-red-300' :
-                          'bg-amber-100 text-amber-800 border border-amber-300'
-                        }`}>
-                        {k.kyc_status === 'APPROVED' ? '✓ APPROVED & FLEET ACTIVE' : (k.kyc_status === 'REJECTED' ? '✕ REJECTED' : '⏳ PENDING AUDIT')}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold ${k.kyc_status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' :
+                          k.kyc_status === 'REJECTED' ? 'bg-red-100 text-red-800 border border-red-300' :
+                            'bg-amber-100 text-amber-800 border border-amber-300'
+                          }`}>
+                          {k.kyc_status === 'APPROVED' ? '✓ APPROVED & FLEET ACTIVE' : (k.kyc_status === 'REJECTED' ? '✕ REJECTED' : '⏳ PENDING AUDIT')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDriverKyc(k.id, k.driver_name)}
+                          className="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg cursor-pointer transition"
+                          title="Delete unwanted KYC application"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* BIOMETRIC FACE COMPARISON WIDGET */}
@@ -3805,7 +4029,7 @@ export const AdminPanel: React.FC = () => {
                       const facePreviewIsImage = Boolean(faceThumbUrl);
                       const dlPreviewIsImage = Boolean(dlThumbUrl && !dlIsPdf);
 
-                      const vehicleDocRows: [string, string][] = [
+                      const allVehicleDocRows: [string, string][] = [
                         ['rc', '1. RC Card (Registration Certificate)'],
                         ['insurance', '2. Commercial Insurance Policy'],
                         ['emissions', '3. Emission / Pollution Test (PUC)'],
@@ -3816,7 +4040,7 @@ export const AdminPanel: React.FC = () => {
                         ...(k.documents?.b_extract ? [['b_extract', 'B-Extract (RTO History Extract)'] as [string, string]] : [])
                       ];
 
-                      const driverDocRows: [string, string][] = [
+                      const allDriverDocRows: [string, string][] = [
                         ['dl', '1. Commercial Driving License (Front)'],
                         ['dl_back', '2. Commercial Driving License (Back)'],
                         ['aadhaar', '3. Government ID / Aadhaar Card'],
@@ -3825,6 +4049,23 @@ export const AdminPanel: React.FC = () => {
                         ['passport_photo', '6. Passport Size Photo (Driver Portrait)'],
                         ...(k.documents?.pan ? [['pan', 'PAN Card (IT Department)'] as [string, string]] : [])
                       ];
+
+                      const isDocAttached = (docKey: string, item: any) =>
+                        Boolean(
+                          item?.data ||
+                          item?.data_url ||
+                          item?.url ||
+                          item?.storage_key ||
+                          item?.has_data ||
+                          (docKey === 'passport_photo' && hasRemoteFace) ||
+                          (docKey === 'dl' && hasRemoteDl)
+                        );
+
+                      const vehicleDocRows = allVehicleDocRows.filter(([key]) => isDocAttached(key, k.documents?.[key]));
+                      const driverDocRows = allDriverDocRows.filter(([key]) => {
+                        const item = key === 'passport_photo' ? (k.documents?.[key] || k.face_document) : k.documents?.[key];
+                        return isDocAttached(key, item);
+                      });
 
                       const openDocItem = async (item: any, docKey?: string) => {
                         const directSrc = item?.data || item?.data_url || item?.url || '';
@@ -4091,30 +4332,41 @@ export const AdminPanel: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Group A: Vehicle Documents */}
-                      <div className="space-y-1.5">
-                        <div className="text-[10px] font-black text-blue-900 uppercase tracking-wider flex items-center gap-1">
-                          <Car className="w-3 h-3 text-blue-600" />
-                          <span>Vehicle Documents ({vehicleDocRows.length} Items)</span>
+                      {vehicleDocRows.length === 0 && driverDocRows.length === 0 ? (
+                        <div className="p-4 text-center bg-slate-50 border border-dashed border-slate-200 rounded-xl text-xs text-slate-600 space-y-1">
+                          <div className="font-bold text-slate-700">No real uploaded files attached yet</div>
+                          <div className="text-[11px] text-slate-500">Click <strong>Edit / Replace Docs</strong> above to upload real driver & vehicle photos.</div>
                         </div>
-                        <div className="space-y-1">
-                          {vehicleDocRows.map(([key, label]) => renderDocRow(key, label, k.documents?.[key], key))}
-                        </div>
-                      </div>
+                      ) : (
+                        <>
+                          {vehicleDocRows.length > 0 && (
+                            <div className="space-y-1.5">
+                              <div className="text-[10px] font-black text-blue-900 uppercase tracking-wider flex items-center gap-1">
+                                <Car className="w-3 h-3 text-blue-600" />
+                                <span>Vehicle Documents ({vehicleDocRows.length} Uploaded)</span>
+                              </div>
+                              <div className="space-y-1">
+                                {vehicleDocRows.map(([key, label]) => renderDocRow(key, label, k.documents?.[key], key))}
+                              </div>
+                            </div>
+                          )}
 
-                      {/* Group B: Driver Documents */}
-                      <div className="space-y-1.5 pt-1 border-t">
-                        <div className="text-[10px] font-black text-purple-900 uppercase tracking-wider flex items-center gap-1">
-                          <User className="w-3 h-3 text-purple-600" />
-                          <span>Driver Identity Documents ({driverDocRows.length} Items)</span>
-                        </div>
-                        <div className="space-y-1">
-                          {driverDocRows.map(([key, label]) => {
-                            const item = key === 'passport_photo' ? (k.documents?.[key] || k.face_document) : k.documents?.[key];
-                            return renderDocRow(key, label, item, key === 'passport_photo' ? 'passport_photo' : key);
-                          })}
-                        </div>
-                      </div>
+                          {driverDocRows.length > 0 && (
+                            <div className={`space-y-1.5 ${vehicleDocRows.length > 0 ? 'pt-1 border-t' : ''}`}>
+                              <div className="text-[10px] font-black text-purple-900 uppercase tracking-wider flex items-center gap-1">
+                                <User className="w-3 h-3 text-purple-600" />
+                                <span>Driver Identity Documents ({driverDocRows.length} Uploaded)</span>
+                              </div>
+                              <div className="space-y-1">
+                                {driverDocRows.map(([key, label]) => {
+                                  const item = key === 'passport_photo' ? (k.documents?.[key] || k.face_document) : k.documents?.[key];
+                                  return renderDocRow(key, label, item, key === 'passport_photo' ? 'passport_photo' : key);
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
                         </>
                       );
@@ -4261,7 +4513,8 @@ export const AdminPanel: React.FC = () => {
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
 
         {/* ======================================================== */}
         {/* TAB 9: STAFF & EMPLOYEES ACCESS (ADMIN ONLY) */}
