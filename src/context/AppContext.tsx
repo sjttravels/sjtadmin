@@ -15,7 +15,6 @@ import {
   CompanyTransaction,
   AccountsSummary
 } from '../types';
-import { getDefaultInductionDocuments } from '../utils/documentSamples';
 
 export type AppView =
   | 'SHOWCASE'
@@ -152,308 +151,40 @@ const DEFAULT_ADMIN_VEHICLES: Vehicle[] = [
 
 const DEFAULT_ADMIN_BOOKINGS: Booking[] = [];
 
-const DEFAULT_ADMIN_DRIVERS: DriverProfile[] = [
-  {
-    id: 'drv_ramesh',
-    _id: 'drv_ramesh',
-    name: 'Ramesh Kumar',
-    phone: '+91 99009 75920',
-    email: 'ramesh@driver.sjttravels.com',
-    driverMode: 'BOTH',
-    status: 'AVAILABLE',
-    isOnline: true,
-    serviceArea: 'Bengaluru Commercial Belt',
-    assignedVehicleReg: 'KA 05 AB 1234',
-    rating: 4.9,
-    experienceYears: 8,
-    totalTripsCompleted: 1420,
-    monthlySalarySettings: {
-      baseSalary: 28000,
-      perKmRate: 2,
-      perDutyAllowance: 300,
-      overtimeHourly: 120
-    }
-  },
-  {
-    id: 'drv_suresh',
-    _id: 'drv_suresh',
-    name: 'Suresh Gowda',
-    phone: '+91 98801 23456',
-    email: 'suresh@driver.sjttravels.com',
-    driverMode: 'REGULAR',
-    status: 'AVAILABLE',
-    isOnline: true,
-    serviceArea: 'Airport Commercial Zone',
-    assignedVehicleReg: 'KA 04 MP 5678',
-    rating: 4.8,
-    experienceYears: 6,
-    totalTripsCompleted: 980,
-    monthlySalarySettings: {
-      baseSalary: 26000,
-      perKmRate: 2,
-      perDutyAllowance: 300,
-      overtimeHourly: 100
-    }
-  },
-  {
-    id: 'drv_manjunath',
-    _id: 'drv_manjunath',
-    name: 'Manjunath R',
-    phone: '+91 97412 88990',
-    email: 'manjunath@driver.sjttravels.com',
-    driverMode: 'COMPANY_DUTY',
-    status: 'AVAILABLE',
-    isOnline: false,
-    serviceArea: 'Electronic City Corridor',
-    assignedVehicleReg: 'KA 01 AE 9988',
-    rating: 4.9,
-    experienceYears: 7,
-    totalTripsCompleted: 1150,
-    monthlySalarySettings: {
-      baseSalary: 27000,
-      perKmRate: 2,
-      perDutyAllowance: 300,
-      overtimeHourly: 110
-    }
-  }
-];
+const DEFAULT_ADMIN_DRIVERS: DriverProfile[] = [];
 
-const DEFAULT_INDUCTION_APPLICATIONS: DriverKycApplication[] = [
-  {
-    id: 'ind_anand_01',
-    driver_id: 'drv_anand',
-    driver_name: 'Anand Gowda',
-    driver_phone: '+91 98450 12345',
-    driver_email: 'anand.gowda@driver.sjttravels.com',
-    vendor_name: 'SJT Logistics & Travels Partner',
-    father_name: 'Narayana Gowda',
-    dob: '1988-06-15',
-    education: 'Pre-University (PUC / 12th Pass)',
-    experience_years: 10,
-    inducted_date: '2026-11-14',
-    photo_url: '/driver-anand.jpg',
-    license_number: 'KA-04-2018-0091823',
-    license_issue_date: '2018-05-20',
-    license_expiry_date: '2038-05-19',
-    badge_number: 'PSV-BLR-88392',
-    badge_issue_date: '2019-02-10',
-    badge_expiry_date: '2029-02-09',
-    govt_id_type: 'Aadhaar',
-    govt_id_number: '5421 8892 1045',
-    govt_id_issue_date: '2015-01-10',
-    govt_id_expiry_date: 'Lifetime',
-    aadhar_number: '5421 8892 1045',
-    pan_number: 'ABCDE1234F',
-    police_verification_date: '2026-01-15',
-    police_verification_expiry: '2027-01-14',
-    medical_cert_date: '2026-02-20',
-    medical_cert_expiry: '2027-02-19',
-    bgv_agency_name: 'AuthBridge Background Screening / SJT Internal Ops',
-    duties_per_day: '2 Shifts (Morning Tech Park + Evening Drop)',
-    companies_serving: 'JCPenney Corporate Shuttle, Infosys, SJT Fleet',
-    emergency_contact_name: 'Suma Gowda (Spouse)',
-    emergency_contact_phone: '+91 98450 99881',
-    reference_1_name: 'Manjunath Swamy (Fleet Supervisor)',
-    reference_1_phone: '+91 99001 22334',
-    reference_2_name: 'Suresh Patil (Senior Chauffeur)',
-    reference_2_phone: '+91 97401 55667',
-    fingerprint_acknowledged: true,
-    driver_signature_acknowledged: true,
-    inspected_by: 'Inspector Raghavendra K - SJT Safety & Compliance',
-    approved_by: 'Master Operations Admin - Sharanu',
-
-    // Vehicle Details
-    vehicle_vendor_name: 'SJT Logistics & Travels Partner',
-    vehicle_reg: 'KA 05 AU 1234',
-    vehicle_type: 'Tempo Traveller (17 Seater)',
-    vehicle_model: 'Force Tempo Traveller 3350 AC (2023)',
-    seating_capacity: 17,
-    vehicle_ownership: 'ATTACHED',
-    fuel_type: 'Diesel',
-
-    // Vehicle Document Details
-    rc_number: 'RC-KA05AU1234-COMM',
-    rc_issue_date: '2023-03-12',
-    rc_expiry_date: '2038-03-11',
-    insurance_number: 'POL-ICICI-LOMB-88912',
-    insurance_issue_date: '2026-08-16',
-    insurance_expiry_date: '2027-08-15',
-    fc_number: 'FC-KA05-2023-9901',
-    fc_issue_date: '2024-03-01',
-    fc_expiry_date: '2026-02-28',
-    permit_number: 'AITP-KAR-2023-8871',
-    permit_issue_date: '2023-07-01',
-    permit_expiry_date: '2028-06-30',
-    tax_issue_date: '2026-04-01',
-    tax_expiry_date: '2027-03-31',
-    emission_issue_date: '2026-06-15',
-    emission_expiry_date: '2026-12-14',
-
-    // Accessories Checklist (All 9 items)
-    accessories: {
-      fire_ext: true,
-      first_aid_kit: true,
-      co_sticker: true,
-      torch: true,
-      umbrella: true,
-      music_system: true,
-      mobile_handsfree: true,
-      fixed_gps: true,
-      fixed_panic_button: true
-    },
-
-    // Vehicle Condition Checklist (All 9 items)
-    vehicle_condition: {
-      head_lights: true,
-      indicators: true,
-      body_rattle: true,
-      tyres: true,
-      spare_wheel: true,
-      interior_cleanliness: true,
-      seats_condition: true,
-      seat_belts: true,
-      tool_kit: true
-    },
-
-    documents: getDefaultInductionDocuments('Anand Gowda', 'KA 05 AU 1234'),
-    kyc_status: 'PENDING',
-    submitted_at: '2026-11-14 10:30 AM',
-    address: 'Nagasandra BGS Layout, Bengaluru, Karnataka 560073'
-  }
-];
+const DEFAULT_INDUCTION_APPLICATIONS: DriverKycApplication[] = [];
 
 const DEFAULT_ADMIN_STATS: LiveStats = {
-  activeFleetCount: 7,
-  activeTripsCount: 1,
-  totalBookings: 3,
-  verifiedDutiesCount: 14,
-  pendingKycCount: 1,
-  totalDrivers: 3,
-  totalRevenue: 284500,
+  activeFleetCount: 0,
+  activeTripsCount: 0,
+  totalBookings: 0,
+  verifiedDutiesCount: 0,
+  pendingKycCount: 0,
+  totalDrivers: 0,
+  totalRevenue: 0,
   databaseProvider: 'Cloud PostgreSQL / Voroa',
   supabaseProject: 'SJT-Enterprise-Fleet',
   supabaseHost: 'db.sjttravels.com',
   isSupabaseRemoteTableActive: true,
-  pingLatency: 18
+  pingLatency: 0
 };
 
 const DEFAULT_ACCOUNTS_SUMMARY: AccountsSummary = {
-  totalPayIn: 485000,
-  totalPayOut: 162500,
-  netProfit: 322500,
-  totalInvoiced: 520000,
-  unpaidInvoiced: 35000,
-  pendingPayIn: 12400,
-  pendingPayOut: 8500,
-  transactionCount: 24,
-  invoiceCount: 8
+  totalPayIn: 0,
+  totalPayOut: 0,
+  netProfit: 0,
+  totalInvoiced: 0,
+  unpaidInvoiced: 0,
+  pendingPayIn: 0,
+  pendingPayOut: 0,
+  transactionCount: 0,
+  invoiceCount: 0
 };
 
-const DEFAULT_TRANSACTIONS: CompanyTransaction[] = [
-  {
-    id: 'tx_1',
-    type: 'PAY_IN',
-    category: 'CUSTOMER_FARE',
-    title: 'Airport Drop BLR T2 Payment Received',
-    amount: 4500,
-    payment_mode: 'CASH',
-    reference_no: 'TXN-90182',
-    party_name: 'Aravind Swaminathan',
-    party_type: 'CUSTOMER',
-    related_booking_code: 'SJT-544066',
-    date: new Date().toISOString().split('T')[0],
-    time: '11:30 AM',
-    status: 'COMPLETED',
-    created_at: new Date().toISOString()
-  },
-  {
-    id: 'tx_2',
-    type: 'PAY_OUT',
-    category: 'DRIVER_PAYOUT',
-    title: 'Chauffeur Daily Shift Fuel & Allowance Payout',
-    amount: 1200,
-    payment_mode: 'UPI',
-    reference_no: 'TXN-88231',
-    party_name: 'Ramesh Kumar',
-    party_type: 'DRIVER',
-    date: new Date().toISOString().split('T')[0],
-    time: '04:15 PM',
-    status: 'COMPLETED',
-    created_at: new Date().toISOString()
-  }
-];
+const DEFAULT_TRANSACTIONS: CompanyTransaction[] = [];
 
-const DEFAULT_ATTENDANCE_RECORDS: DriverAttendanceRecord[] = [
-  {
-    driver_id: 'drv_ramesh',
-    driver_name: 'Ramesh Kumar',
-    phone: '+91 99009 75920',
-    email: 'ramesh@driver.sjttravels.com',
-    assigned_vehicle: 'KA 05 AB 1234',
-    month: '2026-11',
-    days_present: 24,
-    total_duties_completed: 28,
-    total_passenger_trips: 18,
-    total_km: 3450,
-    base_salary: 28000,
-    attendance_bonus: 2000,
-    km_incentive: 6900,
-    per_km_rate: 2,
-    per_duty_allowance: 300,
-    daily_allowances: 8400,
-    deductions: 1200,
-    gross_salary: 45300,
-    net_payable: 44100,
-    salary_status: 'PREPARED',
-    duty_dates: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05']
-  },
-  {
-    driver_id: 'drv_suresh',
-    driver_name: 'Suresh Gowda',
-    phone: '+91 98801 23456',
-    email: 'suresh@driver.sjttravels.com',
-    assigned_vehicle: 'KA 04 MP 5678',
-    month: '2026-11',
-    days_present: 22,
-    total_duties_completed: 24,
-    total_passenger_trips: 14,
-    total_km: 2900,
-    base_salary: 26000,
-    attendance_bonus: 1500,
-    km_incentive: 5800,
-    per_km_rate: 2,
-    per_duty_allowance: 300,
-    daily_allowances: 7200,
-    deductions: 800,
-    gross_salary: 40500,
-    net_payable: 39700,
-    salary_status: 'PREPARED',
-    duty_dates: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']
-  },
-  {
-    driver_id: 'drv_manjunath',
-    driver_name: 'Manjunath R',
-    phone: '+91 97412 88990',
-    email: 'manjunath@driver.sjttravels.com',
-    assigned_vehicle: 'KA 01 AE 9988',
-    month: '2026-11',
-    days_present: 23,
-    total_duties_completed: 26,
-    total_passenger_trips: 16,
-    total_km: 3100,
-    base_salary: 27000,
-    attendance_bonus: 1500,
-    km_incentive: 6200,
-    per_km_rate: 2,
-    per_duty_allowance: 300,
-    daily_allowances: 7800,
-    deductions: 1000,
-    gross_salary: 42500,
-    net_payable: 41500,
-    salary_status: 'PREPARED',
-    duty_dates: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-05']
-  }
-];
+const DEFAULT_ATTENDANCE_RECORDS: DriverAttendanceRecord[] = [];
 
 interface LiveStats {
   activeFleetCount: number;
@@ -777,30 +508,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch { }
     return DEFAULT_ADMIN_VEHICLES;
   });
-  const [bookings, setBookings] = useState<Booking[]>(() => {
+  // One-time browser localStorage cache cleanup so purged old test records never flash from stale cache
+  useEffect(() => {
     try {
-      const saved = localStorage.getItem('sjt_bookings_list');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((b: any) =>
-            b && !String(b.id || '').startsWith('bkg_') &&
-            !['SJT-544066', 'SJT-987128', 'SJT-766173'].includes(b.bookingCode || b.booking_code) &&
-            !['Aravind Swaminathan', 'Test Passenger', 'Overlapping Customer', 'Vinay Kumar', 'Priya Sharma', 'Antigravity Test Customer'].includes(b.customerName || b.customer_name)
-          );
-        }
+      if (window.localStorage.getItem('sjt_data_version') !== '2026-12-07-clean') {
+        ['sjt_bookings_list', 'sjt_kyc_list', 'sjt_driver_kyc_requests', 'sjt_admin_drivers', 'sjt_duty_logs', 'sjt_invoices_list', 'sjt_transactions', 'sjt_attendance_records'].forEach(k => {
+          window.localStorage.removeItem(k);
+        });
+        window.localStorage.setItem('sjt_data_version', '2026-12-07-clean');
       }
     } catch { }
-    return [];
-  });
+  }, []);
+
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [dutyLogs, setDutyLogs] = useState<CompanyDutyLog[]>([]);
-  const [kycRequests, setKycRequests] = useState<DriverKycApplication[]>(() => {
-    try {
-      const saved = localStorage.getItem('sjt_kyc_list');
-      if (saved) return JSON.parse(saved);
-    } catch { }
-    return [];
-  });
+  const [kycRequests, setKycRequests] = useState<DriverKycApplication[]>([]);
   const [driverKyc, setDriverKyc] = useState<DriverKycApplication | null>(null);
   const [drivers, setDrivers] = useState<DriverProfile[]>(DEFAULT_ADMIN_DRIVERS);
   const [invoices, setInvoices] = useState<CorporateInvoice[]>([]);
