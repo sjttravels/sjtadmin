@@ -1476,7 +1476,7 @@ export const AdminPanel: React.FC = () => {
               onClick={() => {
                 setLoginRole('ADMIN');
                 setLoginEmail('sjttravels2025@gmail.com');
-                setLoginPassword('$$Sharanu@');
+                setLoginPassword('55Sharanu@');
               }}
               className="w-full py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-[#071B49] text-xs font-bold rounded-xl border border-blue-200 transition cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
             >
