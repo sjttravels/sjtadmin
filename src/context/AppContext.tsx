@@ -601,36 +601,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const bookingQuery = bookingFilters.toString();
       const bookingsUrl = `${API_BASE}/api/bookings${bookingQuery ? `?${bookingQuery}` : ''}`;
-      const hasSession = Boolean(localStorage.getItem('sjt_token') || currentUser);
+      const rawToken = typeof window !== 'undefined' ? window.localStorage.getItem('sjt_token') : null;
+      if (rawToken && !rawToken.includes('.') && currentUser) {
+        // Clear legacy non-JWT dummy fallback token so Admin signs in cleanly with a live backend session
+        localStorage.removeItem('sjt_token');
+        localStorage.removeItem('sjt_user');
+        setCurrentUser(null);
+        return;
+      }
+      const hasSession = Boolean(rawToken && currentUser);
       const isAdmin = currentUser?.role === 'ADMIN';
       const isEmployee = currentUser?.role === 'EMPLOYEE';
       const isDriver = currentUser?.role === 'DRIVER';
       const employeePermissions = currentUser?.permissions || [];
       const canAccess = (permission: string) => isAdmin || (isEmployee && employeePermissions.includes(permission));
-      const shouldFetchFull = !silent;
       const [vRes, bRes, dRes, sRes, invRes, kycRes, drvRes, empRes, revRes, attRes, txRes, accRes] = await Promise.all([
-        shouldFetchFull ? fetch(`${API_BASE}/api/vehicles`).catch(() => null) : Promise.resolve(null),
+        fetch(`${API_BASE}/api/vehicles`).catch(() => null),
         fetch(bookingsUrl, { headers: sessionHeaders() }).catch(() => null),
         fetch(`${API_BASE}/api/duties`, { headers: sessionHeaders() }).catch(() => null),
-        shouldFetchFull && hasSession && isAdmin
+        hasSession && isAdmin
           ? fetch(`${API_BASE}/api/stats`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && canAccess('accounts')
+        hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/invoices`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && canAccess('drivers')
+        hasSession && canAccess('drivers')
           ? fetch(`${API_BASE}/api/admin/kyc-requests?lite=1`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && canAccess('drivers')
+        hasSession && canAccess('drivers')
           ? fetch(`${API_BASE}/api/drivers`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && isAdmin
+        hasSession && isAdmin
           ? fetch(`${API_BASE}/api/employees`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && canAccess('accounts')
+        !silent && hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/admin/revenue-analytics`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && (canAccess('attendance') || canAccess('payroll'))
+        hasSession && (canAccess('attendance') || canAccess('payroll'))
           ? fetch(`${API_BASE}/api/admin/driver-attendance-payroll`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && canAccess('accounts')
+        hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/accounts/transactions`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
-        shouldFetchFull && hasSession && canAccess('accounts')
+        hasSession && canAccess('accounts')
           ? fetch(`${API_BASE}/api/accounts/summary`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null)
       ]);
+
+      if (hasSession && isAdmin && (drvRes?.status === 401 || kycRes?.status === 401 || sRes?.status === 401)) {
+        localStorage.removeItem('sjt_token');
+        localStorage.removeItem('sjt_user');
+        setCurrentUser(null);
+        return;
+      }
 
       if (vRes && vRes.ok) {
         const vData = await vRes.json();
@@ -819,11 +833,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (targetView) setActiveView(targetView);
           else setActiveView('ADMIN_PANEL');
 
-          await refreshData(true).catch(() => { });
+          await refreshData(false).catch(() => { });
           return data.user;
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || 'Invalid administrator credentials. Please check your email and password.');
       }
     } catch (err: any) {
+      if (err instanceof Error && !/fetch|network|offline/i.test(err.message)) {
+        throw err;
+      }
       console.warn('API endpoint unreachable or offline; using resilient Vercel fallback authentication:', err);
     }
 

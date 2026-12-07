@@ -602,14 +602,14 @@ export const AdminPanel: React.FC = () => {
     notes: 'Thanks for doing business with us!'
   });
 
-  // Driver Duty Settlement & Monthly Salary Calculator State (Handwritten Formula: 76 × 650 = 49400 - 10800 CNT - 450 Other - 450 TDS = 34300)
+  // Driver Duty Settlement & Monthly Salary Calculator State (starts clean at 0 until driver selected / admin enters rates)
   const [settlementDriverId, setSettlementDriverId] = useState('');
   const [settlementMonth, setSettlementMonth] = useState(`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`);
-  const [settlementShifts, setSettlementShifts] = useState(76);
-  const [settlementRatePerShift, setSettlementRatePerShift] = useState(650);
-  const [settlementCompanyRent, setSettlementCompanyRent] = useState(10800);
-  const [settlementOtherDeductions, setSettlementOtherDeductions] = useState(450);
-  const [settlementTds, setSettlementTds] = useState(450);
+  const [settlementShifts, setSettlementShifts] = useState(0);
+  const [settlementRatePerShift, setSettlementRatePerShift] = useState(0);
+  const [settlementCompanyRent, setSettlementCompanyRent] = useState(0);
+  const [settlementOtherDeductions, setSettlementOtherDeductions] = useState(0);
+  const [settlementTds, setSettlementTds] = useState(0);
   const [settlementAdvances, setSettlementAdvances] = useState(0);
 
   const canFetchAccountData = currentUser?.role === 'ADMIN' ||
@@ -786,6 +786,18 @@ export const AdminPanel: React.FC = () => {
           (drvPhone && dPhone && dPhone === drvPhone);
       });
 
+      const matchedBookings = bookings.filter(b => {
+        if (String(b.status || '').toUpperCase() === 'CANCELLED') return false;
+        const bDate = String(b.journeyDate || (b as any).journey_date || b.createdAt || (b as any).created_at || '').slice(0, 10);
+        if (!bDate.startsWith(monthKey)) return false;
+        const bId = String((b as any).assigned_driver_id || (b as any).assignedDriverId || '');
+        const bName = String(b.assignedDriverName || (b as any).assigned_driver_name || '').trim().toLowerCase();
+        const bPhone = String((b as any).assignedDriverPhone || (b as any).assigned_driver_phone || '').replace(/\D/g, '').slice(-10);
+        return (bId && bId === drvId) ||
+          (bName && bName === drvName.toLowerCase()) ||
+          (drvPhone && bPhone && bPhone === drvPhone);
+      });
+
       const matchedPayouts = transactions.filter(tx => {
         if (tx.type !== 'PAY_OUT') return false;
         const txDate = String(tx.date || tx.created_at || '').slice(0, 10);
@@ -892,11 +904,11 @@ export const AdminPanel: React.FC = () => {
       }
 
       const weekly_breakdown = Object.values(weeklyBuckets);
-      const baseSalary = existing?.base_salary ?? 18000;
-      const attendanceBonus = existing?.attendance_bonus ?? (daysPresent >= 24 ? 1500 : daysPresent >= 15 ? 750 : 0);
-      const kmIncentive = existing?.km_incentive ?? Math.round(totalKm * 1.5);
+      const baseSalary = existing?.base_salary ?? 0;
+      const attendanceBonus = existing?.attendance_bonus ?? 0;
+      const kmIncentive = existing?.km_incentive ?? 0;
       const finalAllowances = existing?.daily_allowances ?? dailyAllowances;
-      const perDutyAllowance = existing?.per_duty_allowance ?? (totalShifts * 150);
+      const perDutyAllowance = existing?.per_duty_allowance ?? 0;
       const computedGross = baseSalary + attendanceBonus + kmIncentive + finalAllowances + perDutyAllowance;
       const netPayable = existing ? Math.max(0, (existing.net_payable ?? computedGross) - (existing.payout_deductions ? 0 : payoutDeductions)) : Math.max(0, computedGross - payoutDeductions);
 
@@ -907,10 +919,10 @@ export const AdminPanel: React.FC = () => {
         email: existing?.email || drv.email || '',
         assigned_vehicle: existing?.assigned_vehicle || drv.assignedVehicleReg || 'Not Allocated',
         month: monthKey,
-        days_present: existing?.days_present ?? daysPresent,
+        days_present: existing?.days_present ?? Math.max(daysPresent, new Set(matchedBookings.map(b => String(b.journeyDate || (b as any).journey_date || '').slice(0, 10)).filter(Boolean)).size),
         total_duties_completed: existing?.total_duties_completed ?? totalCompleted,
         total_shifts_all: existing?.total_shifts_all ?? totalShifts,
-        total_passenger_trips: existing?.total_passenger_trips ?? 0,
+        total_passenger_trips: existing?.total_passenger_trips ?? matchedBookings.length,
         total_km: existing?.total_km ?? totalKm,
         base_salary: baseSalary,
         attendance_bonus: attendanceBonus,
@@ -935,7 +947,7 @@ export const AdminPanel: React.FC = () => {
         weekly_breakdown
       };
     });
-  }, [attendanceRecords, drivers, dutyLogs, transactions, attendanceMonth, currentMonthPrefix]);
+  }, [attendanceRecords, drivers, dutyLogs, bookings, transactions, attendanceMonth, currentMonthPrefix]);
 
   const activeReportDriverRecord = useMemo(() => {
     if (resolvedAttendanceRecords.length === 0) return null;
@@ -2992,9 +3004,21 @@ export const AdminPanel: React.FC = () => {
                     Formula: (Shifts × Rate) − Company Cut (CNT/CHT) − Other Deductions − TDS − Daily CNG/Cash Payouts = Net Driver Payout
                   </p>
                 </div>
-                <span className="text-xs font-mono font-bold bg-white text-blue-900 px-3 py-1 rounded-full border border-blue-300 shadow-xs">
-                  Preset: 76 shifts × ₹650 = ₹49,400 → Net: ₹34,300
-                </span>
+                {(() => {
+                  const selRec = resolvedAttendanceRecords.find(r => String(r.driver_id) === settlementDriverId);
+                  if (!selRec) {
+                    return (
+                      <span className="text-xs font-semibold bg-white text-slate-600 px-3 py-1 rounded-full border border-slate-300 shadow-xs">
+                        Select driver & enter rates manually
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="text-xs font-mono font-bold bg-white text-blue-900 px-3 py-1 rounded-full border border-blue-300 shadow-xs">
+                      {selRec.driver_name}: {selRec.total_shifts_all || 0} Company Shifts • {selRec.total_passenger_trips || 0} Daily Trips • {selRec.total_km || 0} KM
+                    </span>
+                  );
+                })()}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
@@ -3008,26 +3032,37 @@ export const AdminPanel: React.FC = () => {
                       if (val) setReportDriverId(val);
                       const rec = resolvedAttendanceRecords.find(r => String(r.driver_id) === val);
                       if (rec) {
-                        setSettlementShifts(rec.total_shifts_all || rec.total_duties_completed || 0);
+                        setSettlementShifts((rec.total_shifts_all || rec.total_duties_completed || 0) + (rec.total_passenger_trips || 0));
                         setSettlementAdvances(rec.payout_deductions || 0);
+                      } else {
+                        setSettlementShifts(0);
+                        setSettlementAdvances(0);
                       }
                     }}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800"
                   >
-                    <option value="">Select Chauffeur / Driver</option>
-                    {drivers.map(d => (
-                      <option key={d.id || (d as any)._id} value={String(d.id || (d as any)._id)}>{d.name} ({d.assignedVehicleReg || 'No Assigned Car'})</option>
-                    ))}
+                    <option value="">Select Chauffeur / Driver ({drivers.length})</option>
+                    {drivers.map(d => {
+                      const rec = resolvedAttendanceRecords.find(r => String(r.driver_id) === String(d.id || (d as any)._id));
+                      const sh = rec?.total_shifts_all ?? rec?.total_duties_completed ?? 0;
+                      const tr = rec?.total_passenger_trips ?? 0;
+                      return (
+                        <option key={d.id || (d as any)._id} value={String(d.id || (d as any)._id)}>
+                          {d.name} ({d.assignedVehicleReg || 'No Assigned Car'}) — {sh} Shifts, {tr} Trips
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Total Shifts Completed</label>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Total Shifts / Trips Completed</label>
                   <input
                     type="number"
                     min="0"
-                    value={settlementShifts}
-                    onChange={e => setSettlementShifts(Number(e.target.value))}
+                    placeholder="0"
+                    value={settlementShifts || ''}
+                    onChange={e => setSettlementShifts(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-800"
                   />
                 </div>
@@ -3036,9 +3071,10 @@ export const AdminPanel: React.FC = () => {
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Rate per Shift (₹)</label>
                   <input
                     type="number"
-                    min="1"
-                    value={settlementRatePerShift}
-                    onChange={e => setSettlementRatePerShift(Number(e.target.value))}
+                    min="0"
+                    placeholder="Enter rate (₹)"
+                    value={settlementRatePerShift || ''}
+                    onChange={e => setSettlementRatePerShift(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-800"
                   />
                 </div>
@@ -3051,14 +3087,44 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
+              {(() => {
+                const selRec = resolvedAttendanceRecords.find(r => String(r.driver_id) === settlementDriverId);
+                if (!selRec) return null;
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-3 bg-white rounded-xl border border-blue-200 text-xs">
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Company Shifts</div>
+                      <div className="font-black text-[#071B49] text-sm">{selRec.total_shifts_all || 0} <span className="text-[10px] font-semibold text-emerald-700">({selRec.total_duties_completed || 0} done)</span></div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Daily Duty Trips</div>
+                      <div className="font-black text-indigo-700 text-sm">{selRec.total_passenger_trips || 0} trips</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Days Worked</div>
+                      <div className="font-black text-slate-800 text-sm">{selRec.days_present || 0} days</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Total KM Run</div>
+                      <div className="font-black text-slate-800 text-sm">{selRec.total_km || 0} KM</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-bold text-slate-500 uppercase">Fuel / Cash Payouts</div>
+                      <div className="font-black text-rose-700 text-sm">₹{(selRec.payout_deductions || 0).toLocaleString('en-IN')}</div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 text-xs pt-1">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">Company Cut / Rent (CNT) (₹)</label>
                   <input
                     type="number"
                     min="0"
-                    value={settlementCompanyRent}
-                    onChange={e => setSettlementCompanyRent(Number(e.target.value))}
+                    placeholder="0"
+                    value={settlementCompanyRent || ''}
+                    onChange={e => setSettlementCompanyRent(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 bg-white border border-rose-300 rounded-xl text-xs font-mono font-bold text-rose-700"
                   />
                 </div>
@@ -3068,8 +3134,9 @@ export const AdminPanel: React.FC = () => {
                   <input
                     type="number"
                     min="0"
-                    value={settlementOtherDeductions}
-                    onChange={e => setSettlementOtherDeductions(Number(e.target.value))}
+                    placeholder="0"
+                    value={settlementOtherDeductions || ''}
+                    onChange={e => setSettlementOtherDeductions(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 bg-white border border-rose-300 rounded-xl text-xs font-mono font-bold text-rose-700"
                   />
                 </div>
@@ -3079,8 +3146,9 @@ export const AdminPanel: React.FC = () => {
                   <input
                     type="number"
                     min="0"
-                    value={settlementTds}
-                    onChange={e => setSettlementTds(Number(e.target.value))}
+                    placeholder="0"
+                    value={settlementTds || ''}
+                    onChange={e => setSettlementTds(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 bg-white border border-rose-300 rounded-xl text-xs font-mono font-bold text-rose-700"
                   />
                 </div>
@@ -3090,8 +3158,9 @@ export const AdminPanel: React.FC = () => {
                   <input
                     type="number"
                     min="0"
-                    value={settlementAdvances}
-                    onChange={e => setSettlementAdvances(Number(e.target.value))}
+                    placeholder="0"
+                    value={settlementAdvances || ''}
+                    onChange={e => setSettlementAdvances(Math.max(0, Number(e.target.value) || 0))}
                     className="w-full px-3 py-2 bg-rose-50 border border-rose-400 rounded-xl text-xs font-mono font-black text-rose-800"
                     title="Auto-populated from Daily Pay-Out entries for this driver in selected month"
                   />
@@ -3133,13 +3202,17 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const d = drivers.find(dr => String(dr.id || (dr as any)._id) === settlementDriverId) || (drivers[0] || { name: 'Ramesh Kumar', id: 'DRV-101', phone: '+91 99009 75920', assignedVehicleReg: 'KA 05 AB 1234' });
+                      const d = drivers.find(dr => String(dr.id || (dr as any)._id) === settlementDriverId);
+                      if (!d) {
+                        alert('Please select a driver partner first.');
+                        return;
+                      }
                       setDriverVoucherForm(prev => ({
                         ...prev,
-                        driver_id: d.id || (d as any)._id || 'DRV-101',
+                        driver_id: d.id || (d as any)._id || '',
                         driver_name: d.name,
                         driver_phone: d.phone,
-                        vehicle_reg: d.assignedVehicleReg || 'KA 05 AB 1234',
+                        vehicle_reg: d.assignedVehicleReg || 'Not Allocated',
                         billing_period: `Month of ${settlementMonth}`,
                         shifts_count: settlementShifts,
                         shift_rate: settlementRatePerShift,
@@ -3158,21 +3231,26 @@ export const AdminPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      const d = drivers.find(dr => String(dr.id || (dr as any)._id) === settlementDriverId) || (drivers[0] || { name: 'Ramesh Kumar', id: 'DRV-101', phone: '+91 99009 75920', assignedVehicleReg: 'KA 05 AB 1234' });
+                      const d = drivers.find(dr => String(dr.id || (dr as any)._id) === settlementDriverId);
+                      if (!d) {
+                        alert('Please select a driver partner first.');
+                        return;
+                      }
+                      const selRec = resolvedAttendanceRecords.find(r => String(r.driver_id) === String(d.id || (d as any)._id));
                       const net = Math.max(0, (settlementShifts * settlementRatePerShift) - settlementCompanyRent - settlementOtherDeductions - settlementTds - settlementAdvances);
                       openPayslipModal({
-                        driverId: d.id || (d as any)._id || 'DRV-101',
+                        driverId: d.id || (d as any)._id || '',
                         driverName: d.name,
                         driverPhone: d.phone,
-                        vehicleReg: d.assignedVehicleReg || 'KA 05 AB 1234',
+                        vehicleReg: d.assignedVehicleReg || 'Not Allocated',
                         month: settlementMonth,
-                        dutyDays: Math.min(31, Math.round(settlementShifts / 2.5)),
+                        dutyDays: selRec?.days_present || 0,
                         totalShifts: settlementShifts,
                         ratePerShift: settlementRatePerShift,
                         shiftEarnings: settlementShifts * settlementRatePerShift,
-                        approvedKm: settlementShifts * 20,
+                        approvedKm: selRec?.total_km || 0,
                         baseSalary: 0,
-                        dutyAllowances: 0,
+                        dutyAllowances: selRec?.daily_allowances || 0,
                         overtimePay: 0,
                         companyRentDeduction: settlementCompanyRent,
                         otherDeductions: settlementOtherDeductions,
@@ -3214,7 +3292,7 @@ export const AdminPanel: React.FC = () => {
                         setSettlementDriverId(e.target.value);
                         const rec = resolvedAttendanceRecords.find(r => String(r.driver_id) === e.target.value);
                         if (rec) {
-                          setSettlementShifts(rec.total_shifts_all || rec.total_duties_completed || 0);
+                          setSettlementShifts((rec.total_shifts_all || rec.total_duties_completed || 0) + (rec.total_passenger_trips || 0));
                           setSettlementAdvances(rec.payout_deductions || 0);
                         }
                       }}
@@ -3222,7 +3300,7 @@ export const AdminPanel: React.FC = () => {
                     >
                       {resolvedAttendanceRecords.map(r => (
                         <option key={r.driver_id} value={String(r.driver_id)}>
-                          {r.driver_name} ({r.total_shifts_all || r.total_duties_completed || 0} shifts)
+                          {r.driver_name} ({r.total_shifts_all || r.total_duties_completed || 0} shifts, {r.total_passenger_trips || 0} daily trips)
                         </option>
                       ))}
                     </select>
@@ -3362,7 +3440,7 @@ export const AdminPanel: React.FC = () => {
                     <tr>
                       <th className="p-3 font-bold">Driver Name</th>
                       <th className="p-3 font-bold">Assigned Vehicle</th>
-                      <th className="p-3 font-bold">Attendance (Days Worked)</th>
+                      <th className="p-3 font-bold">Attendance (Shifts & Daily Trips)</th>
                       <th className="p-3 font-bold">Total KM Run</th>
                       <th className="p-3 font-bold">Base Pay (₹)</th>
                       <th className="p-3 font-bold">Incentives & Allowances</th>
@@ -3383,7 +3461,9 @@ export const AdminPanel: React.FC = () => {
                           <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
                             {rec.days_present} Days
                           </span>
-                          <div className="text-[10px] text-slate-500 mt-0.5 font-bold">{rec.total_shifts_all || rec.total_duties_completed} duty shifts</div>
+                          <div className="text-[10px] text-slate-700 mt-1 font-bold">
+                            {rec.total_shifts_all || rec.total_duties_completed || 0} Company Shifts • {rec.total_passenger_trips || 0} Daily Trips
+                          </div>
                         </td>
                         <td className="p-3 font-bold text-slate-700">{rec.total_km} KM</td>
                         <td className="p-3">₹{rec.base_salary.toLocaleString('en-IN')}</td>
@@ -3406,7 +3486,7 @@ export const AdminPanel: React.FC = () => {
                             onClick={() => {
                               setReportDriverId(String(rec.driver_id));
                               setSettlementDriverId(String(rec.driver_id));
-                              setSettlementShifts(rec.total_shifts_all || rec.total_duties_completed || 0);
+                              setSettlementShifts((rec.total_shifts_all || rec.total_duties_completed || 0) + (rec.total_passenger_trips || 0));
                               setSettlementAdvances(rec.payout_deductions || 0);
                             }}
                             className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
@@ -3415,8 +3495,8 @@ export const AdminPanel: React.FC = () => {
                           </button>
                           <button
                             onClick={() => {
-                              const shifts = rec.total_shifts_all || rec.total_duties_completed || rec.days_present || 0;
-                              const rate = 650;
+                              const shifts = (rec.total_shifts_all || rec.total_duties_completed || 0) + (rec.total_passenger_trips || 0);
+                              const rate = settlementRatePerShift || 0;
                               const gross = shifts * rate;
                               const cnt = shifts > 0 ? settlementCompanyRent : 0;
                               const other = shifts > 0 ? settlementOtherDeductions : 0;
@@ -3427,13 +3507,13 @@ export const AdminPanel: React.FC = () => {
                                 driverId: rec.driver_id,
                                 driverName: rec.driver_name,
                                 driverPhone: rec.phone,
-                                vehicleReg: rec.assigned_vehicle || 'KA 05 AB 1234',
+                                vehicleReg: rec.assigned_vehicle || 'Not Allocated',
                                 month: attendanceMonth,
                                 dutyDays: rec.days_present || 0,
                                 totalShifts: shifts,
                                 ratePerShift: rate,
                                 shiftEarnings: gross,
-                                approvedKm: rec.total_km || (shifts * 20),
+                                approvedKm: rec.total_km || 0,
                                 baseSalary: rec.base_salary || 0,
                                 dutyAllowances: rec.daily_allowances || 0,
                                 overtimePay: 0,

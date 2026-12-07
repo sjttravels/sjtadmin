@@ -1708,11 +1708,12 @@ export default async function handler(req, res) {
       const selectedMonth = qs.get('month') && /^\d{4}-\d{2}$/.test(qs.get('month')) ? qs.get('month') : indiaDate.slice(0, 7);
       const [yrNum, moNum] = selectedMonth.split('-').map(Number);
       const daysInMonth = new Date(yrNum, moNum, 0).getDate();
-      const [uRes, kRes, dRes, txRes] = await Promise.all([
+      const [uRes, kRes, dRes, txRes, bRes] = await Promise.all([
         db.query("SELECT id, name, phone, email, assigned_vehicle, duty_mode FROM users WHERE role = 'DRIVER'"),
         db.query('SELECT driver_id, driver_email, driver_phone, assigned_vehicle_reg, vehicle_reg FROM driver_kyc'),
         db.query('SELECT * FROM company_duties ORDER BY created_at DESC LIMIT 1000'),
-        db.query("SELECT * FROM company_transactions WHERE type = 'PAY_OUT' ORDER BY created_at DESC LIMIT 1000").catch(() => ({ rows: [] }))
+        db.query("SELECT * FROM company_transactions WHERE type = 'PAY_OUT' ORDER BY created_at DESC LIMIT 1000").catch(() => ({ rows: [] })),
+        db.query("SELECT id, booking_code, assigned_driver_id, assigned_driver_name, assigned_driver_phone, journey_date, created_at, status, quoted_amount, actual_km FROM bookings WHERE status <> 'CANCELLED' ORDER BY created_at DESC LIMIT 1000").catch(() => ({ rows: [] }))
       ]);
       const weekBuckets = [
         { week: 1, label: 'Week 1 (1–7)', startDay: 1, endDay: 7 },
@@ -1733,7 +1734,19 @@ export default async function handler(req, res) {
           const dd = String(d.duty_date || (d.created_at ? new Date(d.created_at).toISOString().slice(0, 10) : ''));
           return (String(d.driver_id) === String(u.id) || String(d.driver_name || '').trim().toLowerCase() === drvNameLower) && dd.startsWith(selectedMonth) && String(d.status).toUpperCase() !== 'REJECTED';
         });
-        const uniqueDays = new Set(driverDuties.map(d => String(d.duty_date || String(d.created_at || '').slice(0, 10))));
+        const driverBookings = bRes.rows.filter(b => {
+          const bd = String(b.journey_date || (b.created_at ? new Date(b.created_at).toISOString().slice(0, 10) : ''));
+          if (!bd.startsWith(selectedMonth)) return false;
+          const bPhone = String(b.assigned_driver_phone || '').replace(/\D/g, '').slice(-10);
+          return (b.assigned_driver_id && String(b.assigned_driver_id) === String(u.id)) ||
+                 (drvNameLower.length >= 3 && String(b.assigned_driver_name || '').trim().toLowerCase() === drvNameLower) ||
+                 (dDigits.length >= 10 && bPhone === dDigits);
+        });
+        const completedBookings = driverBookings.filter(b => ['COMPLETED', 'PAID'].includes(String(b.status || '').toUpperCase()));
+        const uniqueDays = new Set([
+          ...driverDuties.map(d => String(d.duty_date || String(d.created_at || '').slice(0, 10))),
+          ...driverBookings.map(b => String(b.journey_date || String(b.created_at || '').slice(0, 10)))
+        ]);
         uniqueDays.delete('');
         const completed = driverDuties.filter(d => d.logout_time && Number(d.end_km) >= Number(d.start_km));
         const totalKm = completed.reduce((s, d) => s + (Number(d.daily_km) || 0), 0);
@@ -1782,14 +1795,15 @@ export default async function handler(req, res) {
           };
         });
 
-        const baseSalary = 25000;
-        const attendanceBonus = uniqueDays.size * 250;
-        const kmIncentive = Math.round(totalKm * 2.5);
-        const perDutyTotal = completed.length * 400;
+        const baseSalary = 0;
+        const attendanceBonus = 0;
+        const kmIncentive = 0;
+        const perDutyTotal = 0;
         const grossSalary = baseSalary + attendanceBonus + kmIncentive + perDutyTotal + totalDutyAllow;
         return {
           driver_id: u.id, driver_name: u.name, phone: u.phone, email: u.email, assigned_vehicle: assignedVeh, month: selectedMonth,
           days_present: uniqueDays.size, total_duties_completed: completed.length, total_shifts_all: driverDuties.length,
+          total_passenger_trips: driverBookings.length, completed_passenger_trips: completedBookings.length,
           total_km: totalKm, base_salary: baseSalary, attendance_bonus: attendanceBonus, km_incentive: kmIncentive,
           per_duty_allowance: perDutyTotal, daily_allowances: totalDutyAllow, payout_deductions: payoutDeductions,
           payout_items: payoutItems, deductions: payoutDeductions, gross_salary: grossSalary,
