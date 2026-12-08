@@ -249,6 +249,7 @@ export const AdminPanel: React.FC = () => {
   const [selectedSlip, setSelectedSlip] = useState<DriverAttendanceRecord | null>(null);
   const [dutyFilterDriver, setDutyFilterDriver] = useState('ALL');
   const [dutyFilterCompany, setDutyFilterCompany] = useState('ALL');
+  const [dutyFilterMonth, setDutyFilterMonth] = useState(`${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`);
   const [reportDriverId, setReportDriverId] = useState('');
   const [showAllMonthDates, setShowAllMonthDates] = useState(true);
 
@@ -715,16 +716,6 @@ export const AdminPanel: React.FC = () => {
     return Array.from(comps).sort((a, b) => a.localeCompare(b));
   }, [savedCompanies, dutyLogs]);
 
-  const filteredDutyLogs = useMemo(() => {
-    return dutyLogs.filter(d => {
-      const dName = (d.driverName || d.driver_name || '').trim();
-      const cName = (d.companyName || d.company_name || '').trim();
-      if (dutyFilterDriver !== 'ALL' && dName.toLowerCase() !== dutyFilterDriver.toLowerCase()) return false;
-      if (dutyFilterCompany !== 'ALL' && cName.toLowerCase() !== dutyFilterCompany.toLowerCase()) return false;
-      return true;
-    });
-  }, [dutyLogs, dutyFilterDriver, dutyFilterCompany]);
-
   // Helper to extract YYYY-MM-DD from duty log or transaction
   const getDutyIsoDate = (d: any): string => {
     const raw = d.date || d.created_at || d.createdAt || d.login_time || d.loginTime || '';
@@ -739,6 +730,73 @@ export const AdminPanel: React.FC = () => {
     }
     return '';
   };
+
+  const filteredDutyLogs = useMemo(() => {
+    return dutyLogs.filter(d => {
+      const dName = (d.driverName || d.driver_name || '').trim();
+      const cName = (d.companyName || d.company_name || '').trim();
+      const isoDate = getDutyIsoDate(d);
+      if (dutyFilterMonth && dutyFilterMonth !== 'ALL' && (!isoDate || !isoDate.startsWith(dutyFilterMonth))) return false;
+      if (dutyFilterDriver !== 'ALL' && dName.toLowerCase() !== dutyFilterDriver.toLowerCase()) return false;
+      if (dutyFilterCompany !== 'ALL' && cName.toLowerCase() !== dutyFilterCompany.toLowerCase()) return false;
+      return true;
+    });
+  }, [dutyLogs, dutyFilterDriver, dutyFilterCompany, dutyFilterMonth]);
+
+  // Daily grouped shift counts + all shifts on each date (for Admin Company Duty tab)
+  const dailyDutyGroups = useMemo(() => {
+    const map = new Map<string, any[]>();
+    filteredDutyLogs.forEach(d => {
+      const dt = getDutyIsoDate(d) || 'Unknown Date';
+      const arr = map.get(dt) || [];
+      arr.push(d);
+      map.set(dt, arr);
+    });
+    return Array.from(map.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([date, shifts]) => {
+        const sortedShifts = [...shifts].sort((a, b) =>
+          String(a.shift_name || a.shiftName || '').localeCompare(String(b.shift_name || b.shiftName || ''), undefined, { numeric: true })
+        );
+        const completedCount = sortedShifts.filter(s => s.endKm || s.end_km || s.status === 'SUBMITTED' || s.status === 'VERIFIED_BY_ADMIN').length;
+        const totalKm = sortedShifts.reduce((acc, s) => acc + Number(s.dailyKm || s.daily_km || 0), 0);
+        return { date, shifts: sortedShifts, completedCount, totalKm };
+      });
+  }, [filteredDutyLogs]);
+
+  // Per-driver monthly shift totals shown at the bottom of Admin Driver Duties tab
+  const monthlyDriverShiftTotals = useMemo(() => {
+    const byDriver = new Map<string, { driverName: string; phone: string; vehicleReg: string; totalShifts: number; completedShifts: number; days: Set<string>; totalKm: number }>();
+    filteredDutyLogs.forEach(d => {
+      const driverName = (d.driverName || d.driver_name || 'Chauffeur').trim();
+      const key = driverName.toLowerCase();
+      const dt = getDutyIsoDate(d);
+      const isDone = Boolean(d.endKm || d.end_km || d.status === 'SUBMITTED' || d.status === 'VERIFIED_BY_ADMIN');
+      const cur = byDriver.get(key) || {
+        driverName,
+        phone: String((d as any).driver_phone || (d as any).driverPhone || ''),
+        vehicleReg: String(d.vehicleReg || (d as any).vehicle_reg || 'Fleet'),
+        totalShifts: 0,
+        completedShifts: 0,
+        days: new Set<string>(),
+        totalKm: 0
+      };
+      cur.totalShifts += 1;
+      if (isDone) cur.completedShifts += 1;
+      if (dt) cur.days.add(dt);
+      cur.totalKm += Number(d.dailyKm || d.daily_km || 0);
+      byDriver.set(key, cur);
+    });
+    const rows = Array.from(byDriver.values())
+      .map(r => ({ ...r, daysWorked: r.days.size }))
+      .sort((a, b) => b.totalShifts - a.totalShifts);
+    return {
+      rows,
+      grandTotalShifts: rows.reduce((s, r) => s + r.totalShifts, 0),
+      grandCompletedShifts: rows.reduce((s, r) => s + r.completedShifts, 0),
+      grandTotalKm: rows.reduce((s, r) => s + r.totalKm, 0)
+    };
+  }, [filteredDutyLogs]);
 
   // Merge backend payroll records with live client-side driver/duty/payout computation
   // so every registered driver, 10+ daily shifts, weekly/all-dates breakdowns, and fuel/cash payouts always compute accurately.
@@ -2622,6 +2680,58 @@ export const AdminPanel: React.FC = () => {
                 </table>
               </div>
             )}
+
+            {/* BOTTOM SUMMARY: HOW MANY SHIFTS EACH DRIVER HAS DONE IN THIS MONTH */}
+            {monthlyDriverShiftTotals.rows.length > 0 && (
+              <div className="bg-gradient-to-r from-[#071B49] via-[#0B2A6B] to-[#1D4ED8] text-white rounded-xl p-4 sm:p-5 space-y-3 shadow-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-sky-200">
+                      Monthly Driver Shift Summary ({dutyFilterMonth === 'ALL' ? 'All Months' : dutyFilterMonth})
+                    </div>
+                    <h4 className="text-sm sm:text-base font-black">
+                      Total Shifts Completed Per Driver ({monthlyDriverShiftTotals.rows.length} Driver{monthlyDriverShiftTotals.rows.length === 1 ? '' : 's'})
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Month Shifts</div>
+                      <div className="text-lg font-black font-mono text-emerald-300">
+                        {monthlyDriverShiftTotals.grandCompletedShifts} <span className="text-xs text-sky-200 font-normal">/ {monthlyDriverShiftTotals.grandTotalShifts} logged</span>
+                      </div>
+                    </div>
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Distance</div>
+                      <div className="text-lg font-black font-mono text-white">
+                        {monthlyDriverShiftTotals.grandTotalKm.toLocaleString('en-IN')} KM
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {monthlyDriverShiftTotals.rows.map(drv => (
+                    <div key={drv.driverName} className="bg-white/10 border border-white/15 rounded-lg p-3 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-black text-white truncate">{drv.driverName}</div>
+                        <div className="text-[10px] text-sky-200 font-mono truncate">
+                          {drv.vehicleReg} {drv.phone ? `• ${drv.phone}` : ''}
+                        </div>
+                        <div className="text-[10px] text-sky-100 mt-0.5">
+                          {drv.daysWorked} day{drv.daysWorked === 1 ? '' : 's'} worked • {drv.totalKm.toLocaleString('en-IN')} KM
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-xl font-black font-mono text-emerald-300">{drv.completedShifts}</div>
+                        <div className="text-[10px] text-sky-200 font-bold uppercase">
+                          Shifts ({drv.totalShifts} total)
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -2740,8 +2850,28 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
 
-            {/* DRIVER & COMPANY FILTERS */}
-            <div className="flex flex-wrap items-center gap-3 p-3 bg-blue-50/60 rounded-xl border border-blue-200/80">
+            {/* MONTH, DRIVER & COMPANY FILTERS */}
+            <div className="flex flex-wrap items-center gap-3 p-3 bg-blue-50/70 rounded-xl border border-blue-200/80">
+              <div className="flex items-center gap-2">
+                <label className="text-[11px] font-bold text-slate-700">Month:</label>
+                <input
+                  type="month"
+                  value={dutyFilterMonth === 'ALL' ? '' : dutyFilterMonth}
+                  onChange={e => setDutyFilterMonth(e.target.value || 'ALL')}
+                  className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-800"
+                />
+                <button
+                  type="button"
+                  onClick={() => setDutyFilterMonth(dutyFilterMonth === 'ALL' ? `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}` : 'ALL')}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                    dutyFilterMonth === 'ALL'
+                      ? 'bg-[#071B49] text-white border-[#071B49]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  All Months
+                </button>
+              </div>
               <div className="flex items-center gap-2">
                 <label className="text-[11px] font-bold text-slate-700">Driver:</label>
                 <select
@@ -2768,19 +2898,89 @@ export const AdminPanel: React.FC = () => {
                   ))}
                 </select>
               </div>
-              {(dutyFilterDriver !== 'ALL' || dutyFilterCompany !== 'ALL') && (
+              {(dutyFilterDriver !== 'ALL' || dutyFilterCompany !== 'ALL' || dutyFilterMonth !== 'ALL') && (
                 <button
                   type="button"
-                  onClick={() => { setDutyFilterDriver('ALL'); setDutyFilterCompany('ALL'); }}
+                  onClick={() => { setDutyFilterDriver('ALL'); setDutyFilterCompany('ALL'); setDutyFilterMonth('ALL'); }}
                   className="px-2.5 py-1 bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 rounded-lg text-[11px] font-bold cursor-pointer"
                 >
-                  Clear Filters
+                  Show All Logs
                 </button>
               )}
               <span className="ml-auto text-[11px] font-bold text-blue-900">
-                Showing {filteredDutyLogs.length} of {dutyLogs.length} shift logs
+                Showing {filteredDutyLogs.length} of {dutyLogs.length} shift logs ({dutyFilterMonth === 'ALL' ? 'All Months' : dutyFilterMonth})
               </span>
             </div>
+
+            {/* DAILY SHIFT BREAKDOWN (HOW MANY SHIFTS EACH DAY & ALL SHIFTS ON EACH DATE) */}
+            {dailyDutyGroups.length > 0 && (
+              <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black text-[#071B49] uppercase tracking-wider">
+                      Daily Shift Breakdown ({dutyFilterMonth === 'ALL' ? 'All Months' : dutyFilterMonth}) — All Shifts Date-Wise
+                    </h4>
+                    <p className="text-[11px] text-slate-600">
+                      Shows exact shift count per date and every shift check-in / check-out done by drivers
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-bold">
+                    <span className="px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-blue-900">
+                      {dailyDutyGroups.length} Active Day(s)
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900">
+                      {monthlyDriverShiftTotals.grandCompletedShifts} / {monthlyDriverShiftTotals.grandTotalShifts} Shifts Completed
+                    </span>
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-100 border border-blue-300 text-blue-900">
+                      {monthlyDriverShiftTotals.grandTotalKm.toLocaleString('en-IN')} KM
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {dailyDutyGroups.map(dayGroup => (
+                    <div key={dayGroup.date} className="bg-white border border-sky-200 rounded-lg p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2 py-0.5 rounded bg-blue-600 text-white font-mono text-[11px] font-bold">
+                            {dayGroup.date}
+                          </span>
+                          <span className="text-xs font-black text-slate-900">
+                            {dayGroup.shifts.length} Shift{dayGroup.shifts.length === 1 ? '' : 's'} Logged ({dayGroup.completedCount} Done)
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold font-mono text-emerald-700">
+                          Day Total: {dayGroup.totalKm.toLocaleString('en-IN')} KM
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {dayGroup.shifts.map((s: any, idx: number) => {
+                          const sDone = Boolean(s.endKm || s.end_km || s.status === 'SUBMITTED' || s.status === 'VERIFIED_BY_ADMIN');
+                          const dLabel = (s.driverName || s.driver_name || 'Driver').split(' ')[0];
+                          const sLabel = s.shift_name || s.shiftName || `Shift ${idx + 1}`;
+                          const cLabel = s.companyName || s.company_name || 'Company';
+                          const km = Number(s.dailyKm || s.daily_km || 0);
+                          return (
+                            <span
+                              key={s.id || s.duty_code || idx}
+                              className={`text-[10px] px-2 py-1 rounded-md border font-semibold ${
+                                sDone
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                  : 'bg-amber-50 border-amber-300 text-amber-900'
+                              }`}
+                            >
+                              <strong>{sLabel}</strong> • {dLabel} • {cLabel}
+                              {s.trip_id ? ` • Trip ${s.trip_id}` : ''}
+                              {sDone ? ` • ${km} KM ✓` : ' • LIVE'}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {filteredDutyLogs.length === 0 ? (
               <div className="p-12 text-center text-slate-400 border border-dashed rounded-xl space-y-2">
@@ -2909,6 +3109,58 @@ export const AdminPanel: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {/* BOTTOM SUMMARY: HOW MANY SHIFTS EACH DRIVER HAS DONE IN THIS MONTH */}
+            {monthlyDriverShiftTotals.rows.length > 0 && (
+              <div className="bg-gradient-to-r from-[#071B49] via-[#0B2A6B] to-[#1D4ED8] text-white rounded-xl p-4 sm:p-5 space-y-3 shadow-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-sky-200">
+                      Monthly Driver Shift Summary ({dutyFilterMonth === 'ALL' ? 'All Months' : dutyFilterMonth})
+                    </div>
+                    <h4 className="text-sm sm:text-base font-black">
+                      Total Shifts Completed Per Driver ({monthlyDriverShiftTotals.rows.length} Driver{monthlyDriverShiftTotals.rows.length === 1 ? '' : 's'})
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Month Shifts</div>
+                      <div className="text-lg font-black font-mono text-emerald-300">
+                        {monthlyDriverShiftTotals.grandCompletedShifts} <span className="text-xs text-sky-200 font-normal">/ {monthlyDriverShiftTotals.grandTotalShifts} logged</span>
+                      </div>
+                    </div>
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Distance</div>
+                      <div className="text-lg font-black font-mono text-white">
+                        {monthlyDriverShiftTotals.grandTotalKm.toLocaleString('en-IN')} KM
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {monthlyDriverShiftTotals.rows.map(drv => (
+                    <div key={drv.driverName} className="bg-white/10 border border-white/15 rounded-lg p-3 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-black text-white truncate">{drv.driverName}</div>
+                        <div className="text-[10px] text-sky-200 font-mono truncate">
+                          {drv.vehicleReg} {drv.phone ? `• ${drv.phone}` : ''}
+                        </div>
+                        <div className="text-[10px] text-sky-100 mt-0.5">
+                          {drv.daysWorked} day{drv.daysWorked === 1 ? '' : 's'} worked • {drv.totalKm.toLocaleString('en-IN')} KM
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-xl font-black font-mono text-emerald-300">{drv.completedShifts}</div>
+                        <div className="text-[10px] text-sky-200 font-bold uppercase">
+                          Shifts ({drv.totalShifts} total)
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -3422,6 +3674,24 @@ export const AdminPanel: React.FC = () => {
                           </tr>
                         ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="bg-[#071B49] text-white font-black text-xs">
+                        <td className="p-2.5" colSpan={2}>
+                          MONTH TOTAL ({attendanceMonth}) — {activeReportDriverRecord.days_present} Days Worked
+                        </td>
+                        <td className="p-2.5 font-mono text-emerald-300" colSpan={2}>
+                          {activeReportDriverRecord.total_shifts_all || activeReportDriverRecord.total_duties_completed || 0} Total Shifts Done in {attendanceMonth}
+                        </td>
+                        <td className="p-2.5 font-mono text-sky-200">
+                          {Number(activeReportDriverRecord.total_km || 0).toLocaleString('en-IN')} KM
+                        </td>
+                        <td className="p-2.5 text-right font-mono text-rose-300">
+                          {Number(activeReportDriverRecord.payout_deductions || 0) > 0
+                            ? `-₹${Number(activeReportDriverRecord.payout_deductions || 0).toLocaleString('en-IN')}`
+                            : '₹0'}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               </div>
@@ -3535,6 +3805,58 @@ export const AdminPanel: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {/* BOTTOM SUMMARY: HOW MANY SHIFTS EACH DRIVER HAS DONE IN THIS MONTH */}
+            {monthlyDriverShiftTotals.rows.length > 0 && (
+              <div className="bg-gradient-to-r from-[#071B49] via-[#0B2A6B] to-[#1D4ED8] text-white rounded-xl p-4 sm:p-5 space-y-3 shadow-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-sky-200">
+                      Monthly Driver Shift Summary ({dutyFilterMonth === 'ALL' ? 'All Months' : dutyFilterMonth})
+                    </div>
+                    <h4 className="text-sm sm:text-base font-black">
+                      Total Shifts Completed Per Driver ({monthlyDriverShiftTotals.rows.length} Driver{monthlyDriverShiftTotals.rows.length === 1 ? '' : 's'})
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Month Shifts</div>
+                      <div className="text-lg font-black font-mono text-emerald-300">
+                        {monthlyDriverShiftTotals.grandCompletedShifts} <span className="text-xs text-sky-200 font-normal">/ {monthlyDriverShiftTotals.grandTotalShifts} logged</span>
+                      </div>
+                    </div>
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Distance</div>
+                      <div className="text-lg font-black font-mono text-white">
+                        {monthlyDriverShiftTotals.grandTotalKm.toLocaleString('en-IN')} KM
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {monthlyDriverShiftTotals.rows.map(drv => (
+                    <div key={drv.driverName} className="bg-white/10 border border-white/15 rounded-lg p-3 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-black text-white truncate">{drv.driverName}</div>
+                        <div className="text-[10px] text-sky-200 font-mono truncate">
+                          {drv.vehicleReg} {drv.phone ? `• ${drv.phone}` : ''}
+                        </div>
+                        <div className="text-[10px] text-sky-100 mt-0.5">
+                          {drv.daysWorked} day{drv.daysWorked === 1 ? '' : 's'} worked • {drv.totalKm.toLocaleString('en-IN')} KM
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-xl font-black font-mono text-emerald-300">{drv.completedShifts}</div>
+                        <div className="text-[10px] text-sky-200 font-bold uppercase">
+                          Shifts ({drv.totalShifts} total)
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -4754,6 +5076,58 @@ export const AdminPanel: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {/* BOTTOM SUMMARY: HOW MANY SHIFTS EACH DRIVER HAS DONE IN THIS MONTH */}
+            {monthlyDriverShiftTotals.rows.length > 0 && (
+              <div className="bg-gradient-to-r from-[#071B49] via-[#0B2A6B] to-[#1D4ED8] text-white rounded-xl p-4 sm:p-5 space-y-3 shadow-md">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/15 pb-3">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-sky-200">
+                      Monthly Driver Shift Summary ({dutyFilterMonth === 'ALL' ? 'All Months' : dutyFilterMonth})
+                    </div>
+                    <h4 className="text-sm sm:text-base font-black">
+                      Total Shifts Completed Per Driver ({monthlyDriverShiftTotals.rows.length} Driver{monthlyDriverShiftTotals.rows.length === 1 ? '' : 's'})
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Month Shifts</div>
+                      <div className="text-lg font-black font-mono text-emerald-300">
+                        {monthlyDriverShiftTotals.grandCompletedShifts} <span className="text-xs text-sky-200 font-normal">/ {monthlyDriverShiftTotals.grandTotalShifts} logged</span>
+                      </div>
+                    </div>
+                    <div className="bg-white/10 border border-white/20 rounded-lg px-3 py-1.5 text-right">
+                      <div className="text-[10px] text-sky-200 uppercase font-bold">Total Distance</div>
+                      <div className="text-lg font-black font-mono text-white">
+                        {monthlyDriverShiftTotals.grandTotalKm.toLocaleString('en-IN')} KM
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {monthlyDriverShiftTotals.rows.map(drv => (
+                    <div key={drv.driverName} className="bg-white/10 border border-white/15 rounded-lg p-3 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-black text-white truncate">{drv.driverName}</div>
+                        <div className="text-[10px] text-sky-200 font-mono truncate">
+                          {drv.vehicleReg} {drv.phone ? `• ${drv.phone}` : ''}
+                        </div>
+                        <div className="text-[10px] text-sky-100 mt-0.5">
+                          {drv.daysWorked} day{drv.daysWorked === 1 ? '' : 's'} worked • {drv.totalKm.toLocaleString('en-IN')} KM
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-xl font-black font-mono text-emerald-300">{drv.completedShifts}</div>
+                        <div className="text-[10px] text-sky-200 font-bold uppercase">
+                          Shifts ({drv.totalShifts} total)
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
