@@ -119,6 +119,9 @@ function normalizeKycRecord(row) {
   const vd = (row.vehicle_details && typeof row.vehicle_details === 'object') ? row.vehicle_details : {};
   const docs = (row.documents && typeof row.documents === 'object') ? row.documents : {};
   const faceDoc = row.face_document || docs.passport_photo || null;
+  const dutyMode = row.duty_mode || vd.duty_mode || 'COMPANY_DUTY';
+  const defaultFee = String(dutyMode).toUpperCase() === 'REGULAR' || String(dutyMode).toUpperCase() === 'DAILY_TRIPS' ? 499 : 199;
+  const feePaid = Boolean(vd.onboarding_fee_paid || row.onboarding_fee_paid);
   return {
     ...vd,
     ...row,
@@ -129,9 +132,15 @@ function normalizeKycRecord(row) {
     license_doc_url: row.license_doc_url || docs.dl?.data || docs.dl?.data_url || null,
     has_face_photo: Boolean(row.has_face_photo || row.live_face_photo_url || faceDoc?.has_data || faceDoc?.data || faceDoc?.data_url || docs.passport_photo?.has_data || docs.passport_photo?.data || docs.passport_photo?.storage_key),
     has_license_doc: Boolean(row.has_license_doc || row.license_doc_url || docs.dl?.has_data || docs.dl?.data || docs.dl?.data_url || docs.dl?.storage_key),
-    duty_mode: row.duty_mode || vd.duty_mode || null,
+    duty_mode: dutyMode,
     vehicle_model: row.vehicle_model || vd.vehicle_model || vd.make_model || '',
-    seating_capacity: row.seating_capacity || vd.seating_capacity || vd.seats || ''
+    seating_capacity: row.seating_capacity || vd.seating_capacity || vd.seats || '',
+    onboarding_fee_paid: feePaid,
+    onboarding_fee_status: feePaid ? 'PAID' : (vd.onboarding_fee_status || 'PENDING'),
+    onboarding_fee_amount: Number(vd.onboarding_fee_amount || row.onboarding_fee_amount || defaultFee),
+    razorpay_order_id: vd.razorpay_order_id || row.razorpay_order_id || null,
+    razorpay_payment_id: vd.razorpay_payment_id || row.razorpay_payment_id || null,
+    onboarding_fee_paid_at: vd.onboarding_fee_paid_at || row.onboarding_fee_paid_at || null
   };
 }
 

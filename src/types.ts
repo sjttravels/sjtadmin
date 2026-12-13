@@ -272,6 +272,12 @@ export interface DriverKycApplication {
   uidai_aadhar_status?: string;
   police_clearance_status?: string;
   kyc_status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  onboarding_fee_paid?: boolean;
+  onboarding_fee_status?: 'PAID' | 'PENDING' | string;
+  onboarding_fee_amount?: number;
+  razorpay_order_id?: string | null;
+  razorpay_payment_id?: string | null;
+  onboarding_fee_paid_at?: string | null;
   rejection_reason?: string;
   assigned_vehicle_reg?: string;
   submitted_at: string;
