@@ -1690,24 +1690,24 @@ export const AdminPanel: React.FC = () => {
     <div className="min-h-screen bg-[#F3F7FF] text-slate-800 flex flex-col font-sans">
 
       {/* --- TOP OPERATIONS HEADER --- */}
-      <div className="bg-white border-b border-slate-200 px-6 py-4 shadow-sm sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="h-11 w-11 bg-white border border-slate-200 rounded-xl p-1 flex items-center justify-center shadow-sm">
-              <img src="/sjt_logo.png" alt="SJT Logo" className="h-full w-full object-contain" />
+      <div className="bg-white border-b border-slate-200 px-3 sm:px-6 py-3 sm:py-4 shadow-sm sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="h-9 w-9 sm:h-11 sm:w-11 bg-white border border-slate-200 rounded-xl p-1 flex items-center justify-center shadow-sm shrink-0">
+              <img src="/sjt_logo.png" alt="SJT Logo" decoding="async" className="h-full w-full object-contain" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-black text-[#071B49] tracking-tight">
-                  SJT Operations & ERP Control Center
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h1 className="text-base sm:text-xl font-black text-[#071B49] tracking-tight truncate">
+                  SJT Operations &amp; ERP
                 </h1>
-                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1.5 border border-emerald-300">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  Active • 24x7 Operations
+                <span className="text-[10px] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-300 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                  24x7 Live
                 </span>
               </div>
-              <p className="text-xs text-slate-500">
-                Driver KYC & Duty Audit, Real-time Bookings Queue, Driver Attendance & Salary Computation, Revenue Analytics
+              <p className="hidden sm:block text-xs text-slate-500">
+                Driver KYC &amp; Duty Audit, Real-time Bookings Queue, Driver Attendance &amp; Salary Computation, Revenue Analytics
               </p>
             </div>
           </div>
@@ -1797,7 +1797,7 @@ export const AdminPanel: React.FC = () => {
       </div>
 
       {/* --- NAVIGATION SUB-BAR --- */}
-      <div className="bg-white border-b border-slate-200 px-6 shadow-sm sticky top-[73px] z-20">
+      <div className="bg-white border-b border-slate-200 px-3 sm:px-6 shadow-sm sticky top-[61px] sm:top-[73px] z-20">
         <div className="max-w-7xl mx-auto flex gap-1.5 overflow-x-auto scrollbar-none py-2">
           {[
             { id: 'DASHBOARD', label: 'Dashboard', icon: <TrendingUp className="w-4 h-4" /> },
@@ -2463,7 +2463,7 @@ export const AdminPanel: React.FC = () => {
         {/* TAB 3: BOOKINGS QUEUE & CANCELLATIONS */}
         {/* ======================================================== */}
         {activeTab === 'BOOKINGS' && (
-          <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="font-extrabold text-base text-[#071B49]">Live Customer Bookings Queue</h3>
@@ -2532,7 +2532,7 @@ export const AdminPanel: React.FC = () => {
                   <span>PDF / Print</span>
                 </button>
 
-                <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                <div className="flex gap-1 bg-slate-100 p-1 rounded-xl text-xs font-bold overflow-x-auto max-w-full scrollbar-none">
                   {['ALL', 'CONFIRMED', 'ASSIGNED', 'COMPLETED', 'CANCELLED'].map(f => (
                     <button
                       key={f}
