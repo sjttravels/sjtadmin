@@ -43,17 +43,43 @@ const { Pool } = pg;
 const DATABASE_URL = process.env.DATABASE_URL || "postgres://postgres:cKhZPIgPk6r6TjViR8NgFTM9M8gT6qme@db-0fd0c69bf9fd.db.getvoroa.com:27061/sjt_travels?sslmode=require";
 
 let pool = null;
+let activeDbRequests = 0;
 function getPool() {
+  activeDbRequests += 1;
   if (!pool) {
     pool = new Pool({
       connectionString: DATABASE_URL,
       ssl: { rejectUnauthorized: false },
-      max: 1,
-      idleTimeoutMillis: 2000,
-      connectionTimeoutMillis: 10000
+      max: 2,
+      idleTimeoutMillis: 1000,
+      connectionTimeoutMillis: 10000,
+      allowExitOnIdle: true
     });
   }
-  return pool;
+  return {
+    async query(sql, params) {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          return await pool.query(sql, params);
+        } catch (err) {
+          const msg = String(err?.message || '');
+          if (attempt < 3 && (msg.includes('too many clients') || err?.code === '53300')) {
+            await new Promise(r => setTimeout(r, 150 * (attempt + 1) + Math.floor(Math.random() * 100)));
+            continue;
+          }
+          throw err;
+        }
+      }
+    }
+  };
+}
+async function releasePool() {
+  activeDbRequests = Math.max(0, activeDbRequests - 1);
+  if (activeDbRequests === 0 && pool) {
+    const closing = pool;
+    pool = null;
+    await closing.end().catch(() => {});
+  }
 }
 
 function parseLocationDetails(row) {
@@ -2392,5 +2418,7 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error('API Handler Error:', error);
     return res.status(500).json({ error: error.message || 'Internal server error' });
+  } finally {
+    await releasePool();
   }
 }
