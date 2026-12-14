@@ -1050,6 +1050,7 @@ export default async function handler(req, res) {
 
     // 2. Bookings: GET /api/bookings
     if (pathname === '/api/bookings' && method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
       const q = await db.query('SELECT * FROM bookings ORDER BY created_at DESC LIMIT 100');
       return res.status(200).json(q.rows.map(formatBooking));
     }
@@ -1077,7 +1078,11 @@ export default async function handler(req, res) {
       const advancePaid = Number(body.advancePaid || body.advance_paid || 0);
       const balanceAmount = quotedAmount - advancePaid;
       const paymentMethod = body.paymentMethod || body.payment_method || 'CASH';
-      const paymentStatus = body.paymentStatus || body.payment_status || 'PENDING';
+      const allowedPayStatuses = new Set(['PENDING', 'PAID', 'PARTIAL', 'REFUNDED']);
+      const rawPayStatus = String(body.paymentStatus || body.payment_status || '').toUpperCase();
+      const paymentStatus = allowedPayStatuses.has(rawPayStatus)
+        ? rawPayStatus
+        : (advancePaid >= quotedAmount ? 'PAID' : (advancePaid > 0 ? 'PARTIAL' : 'PENDING'));
       const status = body.status || 'CONFIRMED';
       const exactAddress = body.exactAddress || body.exact_address || '';
       const pickupLat = body.pickupLat ?? body.pickup_lat ?? null;

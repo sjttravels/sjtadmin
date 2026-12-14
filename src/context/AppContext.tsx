@@ -617,7 +617,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const canAccess = (permission: string) => isAdmin || (isEmployee && employeePermissions.includes(permission));
       const [vRes, bRes, dRes, sRes, invRes, kycRes, drvRes, empRes, revRes, attRes, txRes, accRes] = await Promise.all([
         fetch(`${API_BASE}/api/vehicles`).catch(() => null),
-        fetch(bookingsUrl, { headers: sessionHeaders() }).catch(() => null),
+        fetch(bookingsUrl, { headers: sessionHeaders(), cache: 'no-store' }).catch(() => null),
         fetch(`${API_BASE}/api/duties`, { headers: sessionHeaders() }).catch(() => null),
         hasSession && isAdmin
           ? fetch(`${API_BASE}/api/stats`, { headers: sessionHeaders() }).catch(() => null) : Promise.resolve(null),
@@ -797,7 +797,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [refreshData]);
 
   useEffect(() => {
-    const syncTimer = window.setInterval(() => refreshData(true), 10000);
+    const syncTimer = window.setInterval(() => refreshData(true), 4000);
     return () => window.clearInterval(syncTimer);
   }, [refreshData]);
 

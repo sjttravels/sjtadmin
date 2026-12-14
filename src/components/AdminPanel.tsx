@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 
 const ADMIN_API_BASE = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
@@ -166,6 +166,51 @@ export const AdminPanel: React.FC = () => {
 
   const [bookingFilter, setBookingFilter] = useState('ALL');
   const [refreshing, setRefreshing] = useState(false);
+  const [liveBookingAlert, setLiveBookingAlert] = useState<any | null>(null);
+  const seenAdminBookingKeysRef = useRef<Set<string>>(new Set());
+  const adminBootstrappedRef = useRef<boolean>(false);
+
+  const liveUnassignedBookings = useMemo(
+    () => bookings.filter(b => !b.assignedDriverName && !(b as any).assigned_driver_id && ['CONFIRMED', 'PENDING', 'REQUESTED'].includes(String(b.status || '').toUpperCase())),
+    [bookings]
+  );
+
+  useEffect(() => {
+    const currentKeys = bookings.map(b => String(b.bookingCode || (b as any).booking_code || b.id || '')).filter(Boolean);
+    if (!adminBootstrappedRef.current) {
+      if (bookings.length > 0 || currentUser) {
+        currentKeys.forEach(k => seenAdminBookingKeysRef.current.add(k));
+        adminBootstrappedRef.current = true;
+      }
+      return;
+    }
+    const newlyArrived = bookings.find(b => {
+      const k = String(b.bookingCode || (b as any).booking_code || b.id || '');
+      return k && !seenAdminBookingKeysRef.current.has(k);
+    });
+    currentKeys.forEach(k => seenAdminBookingKeysRef.current.add(k));
+    if (newlyArrived) {
+      setLiveBookingAlert(newlyArrived);
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          [0, 0.18].forEach((offset, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(idx === 0 ? 784 : 1046.5, ctx.currentTime + offset);
+            gain.gain.setValueAtTime(0.22, ctx.currentTime + offset);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.25);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + offset);
+            osc.stop(ctx.currentTime + offset + 0.25);
+          });
+        }
+      } catch { }
+    }
+  }, [bookings, currentUser]);
 
   // KYC Review State
   const [selectedKycToApprove, setSelectedKycToApprove] = useState<any | null>(null);
@@ -1757,7 +1802,13 @@ export const AdminPanel: React.FC = () => {
           {[
             { id: 'DASHBOARD', label: 'Dashboard', icon: <TrendingUp className="w-4 h-4" /> },
             { id: 'REVENUE', label: 'Revenue Analytics (Daily/Mo/Yr)', icon: <IndianRupee className="w-4 h-4" /> },
-            { id: 'BOOKINGS', label: `Bookings Queue (${bookings.length})`, icon: <Car className="w-4 h-4" /> },
+            {
+              id: 'BOOKINGS',
+              label: `Bookings Queue (${bookings.length})`,
+              icon: <Car className="w-4 h-4" />,
+              badge: liveUnassignedBookings.length > 0 ? `${liveUnassignedBookings.length} New` : undefined,
+              badgeColor: 'bg-orange-500 animate-pulse'
+            },
             { id: 'COMPANY_DUTY', label: `Driver Duties (${dutyLogs.length})`, icon: <Building2 className="w-4 h-4" /> },
             { id: 'ATTENDANCE_PAYROLL', label: 'Driver Attendance & Salary', icon: <Clock className="w-4 h-4" /> },
             { id: 'FLEET_CALENDAR', label: `Fleet Matrix (${vehicles.length})`, icon: <Calendar className="w-4 h-4" /> },
@@ -1801,6 +1852,45 @@ export const AdminPanel: React.FC = () => {
 
       {/* --- MAIN CONTENT AREA --- */}
       <main className="max-w-7xl mx-auto px-4 py-6 flex-1 w-full space-y-6">
+
+        {/* REAL-TIME NEW BOOKING ALERT BANNER FOR ADMIN */}
+        {liveBookingAlert && hasPerm('bookings') && (
+          <div className="bg-gradient-to-r from-orange-50 via-amber-50 to-sky-50 border-2 border-orange-400 rounded-2xl p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow">
+                <Bell className="w-5 h-5 animate-bounce" />
+              </div>
+              <div>
+                <div className="text-xs font-black text-orange-800 uppercase tracking-wider">
+                  New Live Customer Ride Booked • #{liveBookingAlert.bookingCode || liveBookingAlert.booking_code}
+                </div>
+                <div className="text-sm font-black text-[#071B49]">
+                  {liveBookingAlert.pickup} → {liveBookingAlert.destination}
+                </div>
+                <div className="text-xs text-slate-600">
+                  {liveBookingAlert.customerName || liveBookingAlert.customer_name} • {liveBookingAlert.vehicleName || liveBookingAlert.vehicle_name} •{' '}
+                  <strong className="text-emerald-700">₹{Number(liveBookingAlert.quotedAmount || liveBookingAlert.quoted_amount || 0).toLocaleString('en-IN')}</strong>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('BOOKINGS'); setBookingFilter('ALL'); setLiveBookingAlert(null); }}
+                className="px-4 py-2 rounded-xl bg-[#071B49] hover:bg-blue-900 text-white font-black text-xs cursor-pointer"
+              >
+                Open Bookings Queue →
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveBookingAlert(null)}
+                className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-600 font-bold text-xs cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ======================================================== */}
         {/* TAB 1: DASHBOARD OVERVIEW */}
