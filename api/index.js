@@ -40,7 +40,7 @@ function verifyTokenPayload(token) {
 }
 
 const { Pool } = pg;
-const DATABASE_URL = process.env.DATABASE_URL || "postgres://postgres:cKhZPIgPk6r6TjViR8NgFTM9M8gT6qme@db-0fd0c69bf9fd.db.getvoroa.com:27061/sjt_travels?sslmode=require";
+const DATABASE_URL = process.env.DATABASE_URL || "postgresql://postgres:zEiAnSCsiXNVOlM9LSWmfodr4iUKOKnX@db-0fd0c69bf9fd.db.getvoroa.com:17061/sjt_travels?sslmode=require";
 
 let pool = null;
 let activeDbRequests = 0;
@@ -50,21 +50,24 @@ function getPool() {
     pool = new Pool({
       connectionString: DATABASE_URL,
       ssl: { rejectUnauthorized: false },
-      max: 2,
-      idleTimeoutMillis: 1000,
+      max: 3,
+      idleTimeoutMillis: 15000,
       connectionTimeoutMillis: 10000,
       allowExitOnIdle: true
     });
+    pool.on('error', () => { pool = null; });
   }
   return {
     async query(sql, params) {
-      for (let attempt = 0; attempt < 4; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
+          if (!pool) getPool();
           return await pool.query(sql, params);
         } catch (err) {
           const msg = String(err?.message || '');
-          if (attempt < 3 && (msg.includes('too many clients') || err?.code === '53300')) {
-            await new Promise(r => setTimeout(r, 150 * (attempt + 1) + Math.floor(Math.random() * 100)));
+          if (attempt < 2 && (msg.includes('too many clients') || msg.includes('Connection terminated') || err?.code === '53300')) {
+            pool = null;
+            await new Promise(r => setTimeout(r, 120 * (attempt + 1)));
             continue;
           }
           throw err;
@@ -75,11 +78,6 @@ function getPool() {
 }
 async function releasePool() {
   activeDbRequests = Math.max(0, activeDbRequests - 1);
-  if (activeDbRequests === 0 && pool) {
-    const closing = pool;
-    pool = null;
-    await closing.end().catch(() => {});
-  }
 }
 
 function parseLocationDetails(row) {

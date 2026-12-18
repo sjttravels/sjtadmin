@@ -798,8 +798,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [refreshData]);
 
   useEffect(() => {
-    const syncTimer = window.setInterval(() => refreshData(true), 5000);
-    return () => window.clearInterval(syncTimer);
+    const syncTimer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshData(true);
+    }, 8000);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && !document.hidden) void refreshData(true);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(syncTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [refreshData]);
 
   // Auth Functions
