@@ -4776,12 +4776,10 @@ export const AdminPanel: React.FC = () => {
                       <div className="p-1.5 bg-white rounded-lg border border-slate-200">
                         <span className="text-slate-400 block text-[9px]">Duty Profile:</span>
                         <span className="font-bold text-slate-800">{(k.duty_mode || k.vehicle_details?.duty_mode || 'COMPANY_DUTY').replace('_', ' ')}</span>
-                        <span className={`text-[8px] block font-bold ${((k.duty_mode || k.vehicle_details?.duty_mode) !== 'REGULAR' || k.onboarding_fee_paid) ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        <span className="text-[8px] block font-bold text-emerald-700">
                           {!['REGULAR', 'DAILY_TRIPS', 'OUTSTATION'].includes(String(k.duty_mode || k.vehicle_details?.duty_mode || 'COMPANY_DUTY').toUpperCase())
                             ? '✓ Free Onboarding (Company Duty)'
-                            : k.onboarding_fee_paid
-                              ? `✓ Fee Paid ₹${Number(k.onboarding_fee_amount || 499)} (${k.razorpay_payment_id || 'Razorpay'})`
-                              : '⏳ Fee Pending: ₹499'}
+                            : '✓ Free Onboarding (Daily Trips / Outstation)'}
                         </span>
                       </div>
                       <div className="p-1.5 bg-white rounded-lg border border-slate-200">
@@ -7015,12 +7013,10 @@ export const AdminPanel: React.FC = () => {
                 </span>
                 <div className="text-[10px] text-slate-500 mt-0.5 font-mono">DL: {selectedKycToApprove.license_number}</div>
                 <div className="text-[10px] text-emerald-600 font-bold mt-0.5">12/12 Docs Submitted</div>
-                <div className={`text-[10px] font-bold mt-0.5 ${((selectedKycToApprove.duty_mode || selectedKycToApprove.vehicle_details?.duty_mode) !== 'REGULAR' || selectedKycToApprove.onboarding_fee_paid) ? 'text-emerald-700' : 'text-amber-700'}`}>
+                <div className="text-[10px] font-bold mt-0.5 text-emerald-700">
                   {!['REGULAR', 'DAILY_TRIPS', 'OUTSTATION'].includes(String(selectedKycToApprove.duty_mode || selectedKycToApprove.vehicle_details?.duty_mode || 'COMPANY_DUTY').toUpperCase())
                     ? '✓ Free Onboarding (Company Duty)'
-                    : selectedKycToApprove.onboarding_fee_paid
-                      ? `✓ Onboarding Fee Paid: ₹${Number(selectedKycToApprove.onboarding_fee_amount || 499)}`
-                      : '⏳ Onboarding Fee Pending: ₹499'}
+                    : '✓ Free Onboarding (Daily Trips / Outstation)'}
                 </div>
               </div>
             </div>
